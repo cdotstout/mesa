@@ -735,7 +735,8 @@ display(struct decode_scope *scope)
 
 			p = e;
 		} else {
-			fputc(*p, scope->state->print.out);
+			if (scope->state->print.out)
+				fputc(*p, scope->state->print.out);
 			scope->state->print.line_column++;
 		}
 		p++;
@@ -988,10 +989,9 @@ isa_disasm(void *bin, int sz, FILE *out, const struct isa_decode_options *option
 		state->call_targets = BITSET_RZALLOC(state, state->num_instr);
 
 		/* Do a pre-pass to find all the branch targets: */
-		state->print.out = fopen("/dev/null", "w");
+		state->print.out = NULL;
 		state->options = &default_options;   /* skip hooks for prepass */
 		disasm(state, bin, sz);
-		fclose(state->print.out);
 		if (options) {
 			state->options = options;
 		}

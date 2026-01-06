@@ -35,6 +35,9 @@ isa_print(struct isa_print_state *state, const char *fmt, ...)
 	va_list args;
 	int ret;
 
+	if (!state->out)
+		return;
+
 	va_start(args, fmt);
 	ret = vasprintf(&buffer, fmt, args);
 	va_end(args);
