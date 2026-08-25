@@ -103,6 +103,7 @@
 #include "vk_shader.h"
 #include "vk_shader_module.h"
 #include "vk_sync.h"
+#include "vk_sync_timeline.h"
 #include "vk_texcompress_astc.h"
 #include "vk_util.h"
 #include "vk_query_pool.h"
@@ -146,6 +147,14 @@ struct intel_perf_query_result;
 #include "anv_rmv.h"
 #include "anv_types.h"
 #include "isl/isl.h"
+
+#if HAVE_MAGMA
+struct magma_queue;
+typedef struct magma_queue* magma_queue_t;
+struct magma_physical_device;
+typedef struct magma_physical_device* magma_physical_device_t;
+struct anv_magma_device;
+#endif
 
 #include "dev/intel_debug.h"
 #undef MESA_LOG_TAG
@@ -1722,7 +1731,8 @@ struct anv_physical_device {
     uint8_t                                     rt_uuid[VK_UUID_SIZE];
 
     struct vk_sync_type                         sync_syncobj_type;
-    const struct vk_sync_type *                 sync_types[2];
+    struct vk_sync_timeline_type                sync_timeline_type;
+    const struct vk_sync_type *                 sync_types[3];
 
     struct wsi_device                       wsi_device;
     int                                         local_fd;
@@ -1734,6 +1744,15 @@ struct anv_physical_device {
     int64_t                                     master_major;
     int64_t                                     master_minor;
     struct intel_query_engine_info *            engine_info;
+#if HAVE_MAGMA
+    magma_physical_device_t                     magma_physical_device;
+    uint32_t                                    magma_sysmem_heap_mask;
+    uint32_t                                    magma_vram_vis_heap_mask;
+    uint32_t                                    magma_vram_invis_heap_mask;
+    uint32_t                                    magma_sysmem_cache_modes;
+    uint32_t                                    magma_vram_cache_modes;
+    uint32_t                                    magma_sysmem_flags;
+#endif
 
     void (*cmd_emit_timestamp)(struct anv_batch *, struct anv_device *, struct anv_address,
                                enum anv_timestamp_capture_type, void *);
@@ -1913,6 +1932,9 @@ struct anv_queue {
       uint32_t                               exec_flags; /* i915 */
       uint32_t                               context_id; /* i915 */
       uint32_t                               exec_queue_id; /* Xe */
+#if HAVE_MAGMA
+      magma_queue_t                          magma_queue;
+#endif
    };
 
    uint32_t                                  bind_queue_id; /* Xe */
@@ -2669,6 +2691,9 @@ struct anv_device {
        uint32_t                                 context_id; /* i915 */
        uint32_t                                 vm_id; /* Xe */
     };
+#if HAVE_MAGMA
+    struct anv_magma_device *                   magma;
+#endif
     int                                         fd;
 
     simple_mtx_t                                vma_mutex;

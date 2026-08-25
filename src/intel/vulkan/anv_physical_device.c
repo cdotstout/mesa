@@ -7,6 +7,9 @@
 #include "anv_measure.h"
 
 #include "dev/intel_debug.h"
+#if HAVE_MAGMA
+#include "magma/anv_magma.h"
+#endif
 
 #include "common/intel_common.h"
 #include "common/intel_uuid.h"
@@ -3024,7 +3027,8 @@ anv_physical_device_create(struct anv_instance *instance,
 
    device->vk.pipeline_cache_import_ops = anv_cache_import_ops;
 
-   device->uses_relocs = device->info.kmd_type != INTEL_KMD_TYPE_XE;
+   device->uses_relocs = device->info.kmd_type != INTEL_KMD_TYPE_XE &&
+                         device->info.kmd_type != INTEL_KMD_TYPE_MAGMA;
 
    if (ANV_DEBUG(NO_SPARSE))
       device->sparse_type = ANV_SPARSE_TYPE_NOT_SUPPORTED;
