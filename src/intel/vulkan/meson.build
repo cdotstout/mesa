@@ -307,6 +307,18 @@ else
   libanv_files += files('anv_android_stubs.c')
 endif
 
+if with_intel_magma
+  libanv_files += files(
+    'magma/anv_magma.c',
+  )
+  if host_machine.system() == 'linux'
+    libanv_files += files(
+      'magma/anv_magma_linux.c',
+    )
+  endif
+  anv_deps += [idep_magma_ffi, idep_vk_magma_sync]
+endif
+
 anv_deps += idep_intel_driver_ds_headers
 
 libanv_common = static_library(
