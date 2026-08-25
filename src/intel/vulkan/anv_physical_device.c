@@ -7,6 +7,9 @@
 #include "anv_measure.h"
 
 #include "dev/intel_debug.h"
+#if HAVE_MAGMA
+#include "magma/anv_magma.h"
+#endif
 
 #include "common/intel_common.h"
 #include "common/intel_uuid.h"
@@ -3031,7 +3034,8 @@ anv_physical_device_create(struct anv_instance *instance,
 
    device->vk.pipeline_cache_import_ops = anv_cache_import_ops;
 
-   device->uses_relocs = device->info.kmd_type != INTEL_KMD_TYPE_XE;
+   device->uses_relocs = device->info.kmd_type != INTEL_KMD_TYPE_XE &&
+                         device->info.kmd_type != INTEL_KMD_TYPE_MAGMA;
 
    if (ANV_DEBUG(NO_SPARSE))
       device->sparse_type = ANV_SPARSE_TYPE_NOT_SUPPORTED;
@@ -3178,7 +3182,11 @@ fail_alloc:
 VkResult
 anv_enumerate_physical_devices(struct vk_instance *vk_instance)
 {
+#if HAVE_MAGMA
+   return anv_magma_enumerate_physical_devices(vk_instance);
+#else
    return VK_ERROR_INCOMPATIBLE_DRIVER;
+#endif
 }
 
 void
@@ -3196,6 +3204,10 @@ anv_physical_device_destroy(struct vk_physical_device *vk_device)
    intel_perf_free(device->perf);
    anv_physical_device_finish_drirc(device);
    device->kmd_backend->physical_device_finish_fd(device);
+#if HAVE_MAGMA
+   if (device->magma_physical_device)
+      magma_physical_device_release(&device->magma_physical_device);
+#endif
    vk_physical_device_finish(&device->vk);
    vk_free(&device->instance->vk.alloc, device);
 }

@@ -29,6 +29,9 @@
 #include "drm-uapi/drm_fourcc.h"
 
 #include "anv_private.h"
+#if HAVE_MAGMA
+#include "magma/anv_magma.h"
+#endif
 #include "common/intel_aux_map.h"
 #include "util/u_debug.h"
 #include "vk_util.h"
@@ -2185,21 +2188,33 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
 
    const struct VkImageDrmFormatModifierExplicitCreateInfoEXT *mod_explicit_info = NULL;
    const struct isl_drm_modifier_info *isl_mod_info = NULL;
+#if HAVE_MAGMA
+   const struct VkImageDrmFormatModifierExplicitCreateInfoEXT *magma_ded_layout =
+      create_info->magma_dedicated_layout;
+#endif
    if (pCreateInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
       assert(!image->vk.wsi_legacy_scanout);
-      mod_explicit_info =
-         vk_find_struct_const(pCreateInfo->pNext,
-                              IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
-      if (mod_explicit_info) {
+#if HAVE_MAGMA
+      if (magma_ded_layout) {
+         mod_explicit_info = magma_ded_layout;
          isl_mod_info = isl_drm_modifier_get_info(mod_explicit_info->drmFormatModifier);
-      } else {
-         const struct VkImageDrmFormatModifierListCreateInfoEXT *mod_list_info =
+      } else
+#endif
+      {
+         mod_explicit_info =
             vk_find_struct_const(pCreateInfo->pNext,
-                                 IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
-         isl_mod_info = choose_drm_format_mod(device->physical,
-                                              mod_list_info->drmFormatModifierCount,
-                                              mod_list_info->pDrmFormatModifiers,
-                                              isl_extra_usage_flags);
+                                 IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
+         if (mod_explicit_info) {
+            isl_mod_info = isl_drm_modifier_get_info(mod_explicit_info->drmFormatModifier);
+         } else {
+            const struct VkImageDrmFormatModifierListCreateInfoEXT *mod_list_info =
+               vk_find_struct_const(pCreateInfo->pNext,
+                                    IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
+            isl_mod_info = choose_drm_format_mod(device->physical,
+                                                 mod_list_info->drmFormatModifierCount,
+                                                 mod_list_info->pDrmFormatModifiers,
+                                                 isl_extra_usage_flags);
+         }
       }
 
       if (!isl_mod_info) {
@@ -2238,16 +2253,34 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       }
       assert(image->num_view_formats == 1);
    }
-   const isl_tiling_flags_t isl_tiling_flags =
-      choose_isl_tiling_flags(device->info, image, create_info, isl_mod_info);
-   if (mod_explicit_info) {
+   isl_tiling_flags_t isl_tiling_flags;
+#if HAVE_MAGMA
+   if (magma_ded_layout &&
+       pCreateInfo->tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+      const struct isl_drm_modifier_info *ded_mod_info =
+         isl_drm_modifier_get_info(magma_ded_layout->drmFormatModifier);
+      assert(ded_mod_info);
+      isl_tiling_flags = 1u << ded_mod_info->tiling;
+      if (device->info->ver >= 12 &&
+          !isl_drm_modifier_has_aux(magma_ded_layout->drmFormatModifier))
+         isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
       r = add_all_surfaces_explicit_layout(device, image, fmt_list,
-                                           mod_explicit_info, isl_tiling_flags,
+                                           magma_ded_layout, isl_tiling_flags,
                                            isl_extra_usage_flags);
-   } else {
-      r = add_all_surfaces_implicit_layout(device, image, fmt_list, create_info->stride,
-                                           isl_tiling_flags,
-                                           isl_extra_usage_flags);
+   } else
+#endif
+   {
+      isl_tiling_flags =
+         choose_isl_tiling_flags(device->info, image, create_info, isl_mod_info);
+      if (mod_explicit_info) {
+         r = add_all_surfaces_explicit_layout(device, image, fmt_list,
+                                              mod_explicit_info, isl_tiling_flags,
+                                              isl_extra_usage_flags);
+      } else {
+         r = add_all_surfaces_implicit_layout(device, image, fmt_list, create_info->stride,
+                                              isl_tiling_flags,
+                                              isl_extra_usage_flags);
+      }
    }
 
    if (r != VK_SUCCESS)
@@ -2346,6 +2379,20 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
 
    check_memory_bindings(device, image);
 
+#if HAVE_MAGMA
+   if (image->magma_dedicated_buf) {
+      struct anv_image_memory_range *main_range =
+         &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].memory_range;
+      if (image->magma_dedicated_size < main_range->size) {
+         r = vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                       "host dedicated image too small (%" PRIu64 " < %" PRIu64 ")",
+                       image->magma_dedicated_size, main_range->size);
+         goto fail;
+      }
+      main_range->size = MAX2(main_range->size, image->magma_dedicated_size);
+   }
+#endif
+
    r = check_drm_format_mod(device, image);
    if (r != VK_SUCCESS)
       goto fail;
@@ -2359,6 +2406,9 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
    return VK_SUCCESS;
 
 fail:
+#if HAVE_MAGMA
+   anv_magma_release_dedicated_image(image);
+#endif
    vk_image_finish(&image->vk);
    return r;
 }
@@ -2368,6 +2418,10 @@ anv_image_finish(struct anv_image *image)
 {
    struct anv_device *device =
       container_of(image->vk.base.device, struct anv_device, vk);
+
+#if HAVE_MAGMA
+   anv_magma_release_dedicated_image(image);
+#endif
 
    if (anv_image_is_sparse(image))
       anv_image_finish_sparse_bindings(image);
@@ -2446,6 +2500,21 @@ anv_image_init_from_create_info(struct anv_device *device,
       .vk_info = pCreateInfo,
       .no_private_binding_alloc = no_private_binding_alloc,
    };
+
+#if HAVE_MAGMA
+   VkImageDrmFormatModifierExplicitCreateInfoEXT magma_explicit_layout;
+   VkSubresourceLayout magma_plane_layouts[ISL_MODIFIER_MAX_PLANES];
+   bool use_magma_dedicated = false;
+   if (!no_private_binding_alloc) {
+      VkResult ded_res = anv_magma_alloc_dedicated_image(
+         device, image, pCreateInfo, &magma_explicit_layout,
+         magma_plane_layouts, &use_magma_dedicated);
+      if (ded_res != VK_SUCCESS)
+         return ded_res;
+      if (use_magma_dedicated)
+         create_info.magma_dedicated_layout = &magma_explicit_layout;
+   }
+#endif
 
    return anv_image_init(device, image, &create_info);
 }
@@ -2789,11 +2858,17 @@ anv_image_get_memory_requirements(struct anv_device *device,
       switch (sType) {
       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS: {
          VkMemoryDedicatedRequirements *requirements = ext;
-         if (image->vk.wsi_legacy_scanout ||
-             image->from_ahb ||
-             (isl_drm_modifier_has_aux(image->vk.drm_format_mod) &&
-              (anv_image_uses_aux_map(device, image) ||
-               device->info->ver >= 20))) {
+         bool needs_dedicated =
+            image->vk.wsi_legacy_scanout ||
+            image->from_ahb ||
+            (isl_drm_modifier_has_aux(image->vk.drm_format_mod) &&
+             (anv_image_uses_aux_map(device, image) ||
+              device->info->ver >= 20));
+#if HAVE_MAGMA
+         if (image->magma_dedicated_buf)
+            needs_dedicated = true;
+#endif
+         if (needs_dedicated) {
             /* On pre-Xe2 platforms, if we need to set the tiling for external
              * consumers or the modifier involves AUX tables, we need a
              * dedicated allocation. On Xe2+ platforms, a dedicated allocation

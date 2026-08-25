@@ -28,6 +28,9 @@
 #include "c11/time.h"
 
 #include "anv_private.h"
+#if HAVE_MAGMA
+#include "magma/anv_magma.h"
+#endif
 #include "anv_measure.h"
 #include "anv_shader.h"
 #include "anv_slab_bo.h"
@@ -2001,6 +2004,16 @@ VkResult anv_AllocateMemory(
    }
 
    /* Regular allocate (not importing memory). */
+#if HAVE_MAGMA
+   if (image && image->magma_dedicated_buf) {
+      result = anv_magma_adopt_dedicated_bo(device, image, alloc_flags,
+                                            client_address, &mem->bo);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      goto success;
+   }
+#endif
 
    result = anv_device_alloc_bo(device, "user", pAllocateInfo->allocationSize,
                                 alloc_flags, client_address, &mem->bo);
