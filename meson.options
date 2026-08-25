@@ -217,7 +217,7 @@ option(
   'intel-kmds',
   type : 'array',
   value : ['i915', 'xe'],
-  choices : ['i915', 'xe', 'virtio-experimental'],
+  choices : ['i915', 'xe', 'virtio-experimental', 'magma'],
   description : 'List of kernel-mode drivers to enable for intel drivers',
 )
 
