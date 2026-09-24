@@ -4,7 +4,6 @@
 files_libintel_common = files(
   'intel_aux_map.c',
   'intel_aux_map.h',
-  'intel_bind_timeline.c',
   'intel_bind_timeline.h',
   'intel_buffer_alloc.h',
   'intel_common.c',
@@ -13,10 +12,6 @@ files_libintel_common = files(
   'intel_compute_slm.h',
   'intel_debug_identifier.h',
   'intel_debug_identifier.c',
-  'intel_engine.c',
-  'intel_engine.h',
-  'intel_gem.c',
-  'intel_gem.h',
   'intel_genX_state_brw.h',
   'intel_genX_state_elk.h',
   'intel_guardband.h',
@@ -54,6 +49,16 @@ if with_intel_xe
     'xe/intel_gem.h',
     'xe/intel_queue.c',
     'xe/intel_queue.h',
+  )
+endif
+
+if host_machine.system() == 'linux'
+  files_libintel_common += files(
+    'intel_bind_timeline.c',
+    'intel_engine.c',
+    'intel_engine.h',
+    'intel_gem.c',
+    'intel_gem.h',
   )
 endif
 

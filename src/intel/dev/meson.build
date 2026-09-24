@@ -10,7 +10,6 @@ files_libintel_dev = files(
   'intel_device_info.h',
   'intel_hwconfig.c',
   'intel_hwconfig.h',
-  'intel_kmd.c',
   'intel_kmd.h',
 )
 
@@ -25,6 +24,12 @@ if with_intel_xe
   files_libintel_dev += files(
     'xe/intel_device_info.c',
     'xe/intel_device_info.h',
+  )
+endif
+
+if host_machine.system() == 'linux'
+  files_libintel_dev += files(
+    'intel_kmd.c',
   )
 endif
 

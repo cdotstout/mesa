@@ -198,7 +198,6 @@ libanv_files = files(
   'anv_kmd_backend.c',
   'anv_kmd_backend.h',
   'anv_linux.h',
-  'anv_linux.c',
   'anv_measure.c',
   'anv_measure.h',
   'anv_nir.h',
@@ -262,6 +261,15 @@ if with_intel_xe
   )
 endif
 
+if host_machine.system() == 'linux'
+  libanv_files += files(
+    'anv_linux.c',
+  )
+  anv_gem_files = files('anv_gem.c')
+else
+  anv_gem_files = []
+endif
+
 anv_deps = [
   dep_libdrm,
   dep_regex,
@@ -318,7 +326,7 @@ libanv_common = static_library(
 
 libvulkan_intel = shared_library(
   'vulkan_intel',
-  [files('anv_gem.c'), anv_entrypoints[0], bvh_spv],
+  [anv_gem_files, anv_entrypoints[0], bvh_spv],
   include_directories : [
     inc_include, inc_src, inc_intel,
   ],
@@ -354,7 +362,7 @@ if with_symbols_check
   )
 endif
 
-if with_tests
+if with_tests and host_machine.system() == 'linux'
   libvulkan_intel_test = static_library(
     'vulkan_intel_test',
     [files('anv_gem_stubs.c'), anv_entrypoints[0]],
