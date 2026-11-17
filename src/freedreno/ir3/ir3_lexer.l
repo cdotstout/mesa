@@ -43,13 +43,14 @@ size_t input_buffer_len = 256;
  */
 static size_t yy_input(char *buf, size_t max_size)
 {
-  if (!input_buffer)
+  if (!current_line)
     current_line = malloc(input_buffer_len);
 
   if (!input_buffer || !strlen(input_buffer)) {
-    if (getline(&current_line, &input_buffer_len, ir3_yyin) < 0) {
+    if (!fgets(current_line, input_buffer_len, ir3_yyin)) {
       if (ferror(ir3_yyin))
         fprintf(stderr, "Could not read input:\n");
+      return 0;
     } else {
       input_buffer = current_line;
     }
