@@ -39,7 +39,6 @@ libtu_files = files(
   'tu_buffer_view.cc',
   'tu_clear_blit.cc',
   'tu_cmd_buffer.cc',
-  'tu_cs_breadcrumbs.cc',
   'tu_cs.cc',
   'tu_device.cc',
   'tu_descriptor_set.cc',
@@ -64,6 +63,10 @@ libtu_files = files(
   'tu_tile_config.cc',
   'tu_util.cc',
 )
+
+if ['linux', 'android'].contains(host_machine.system())
+  libtu_files += files('tu_cs_breadcrumbs.cc')
+endif
 
 libtu_files += custom_target(
   'float32_spv.h',

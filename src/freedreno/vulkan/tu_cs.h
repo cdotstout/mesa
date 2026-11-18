@@ -233,11 +233,23 @@ struct tu_cs
    void mem_to_reg(struct fd_reg_pair reg, uint64_t va, struct tu_mem_to_reg_args args = {});
 };
 
+#if DETECT_OS_LINUX
 void
 tu_breadcrumbs_init(struct tu_device *device);
 
 void
 tu_breadcrumbs_finish(struct tu_device *device);
+#else
+static inline void
+tu_breadcrumbs_init(struct tu_device *device)
+{
+}
+
+static inline void
+tu_breadcrumbs_finish(struct tu_device *device)
+{
+}
+#endif
 
 void
 tu_cs_init(struct tu_cs *cs,
@@ -408,8 +420,15 @@ tu_cs_sanity_check(const struct tu_cs *cs)
    assert(cs->reserved_end <= cs->end);
 }
 
+#if DETECT_OS_LINUX
 void
 tu_cs_emit_sync_breadcrumb(struct tu_cs *cs, uint8_t opcode, uint16_t cnt);
+#else
+static inline void
+tu_cs_emit_sync_breadcrumb(struct tu_cs *cs, uint8_t opcode, uint16_t cnt)
+{
+}
+#endif
 
 /**
  * Emit a uint32_t value into a command stream, without boundary checking.
