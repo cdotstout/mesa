@@ -28,6 +28,7 @@
 #include "tu_dynamic_rendering.h"
 #include "tu_knl.h"
 #include "tu_knl_drm.h"
+#include "tu_linux.h"
 #include "tu_queue.h"
 
 /* NOLINTBEGIN */
@@ -1224,6 +1225,7 @@ static const struct tu_knl virtio_knl_funcs = {
       .bo_init_dmabuf = virtio_bo_init_dmabuf,
       .bo_export_dmabuf = virtio_bo_export_dmabuf,
       .bo_map = virtio_bo_map,
+      .bo_unmap = tu_linux_bo_unmap,
       .bo_allow_dump = virtio_bo_allow_dump,
       .bo_finish = virtio_bo_finish,
       .submit_create = msm_submit_create,

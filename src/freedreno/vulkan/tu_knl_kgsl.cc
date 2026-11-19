@@ -28,6 +28,7 @@
 #include "tu_device.h"
 #include "tu_dynamic_rendering.h"
 #include "tu_knl.h"
+#include "tu_linux.h"
 #include "tu_queue.h"
 #include "tu_rmv.h"
 
@@ -2077,6 +2078,7 @@ static const struct tu_knl kgsl_knl_funcs = {
       .bo_init_dmabuf = kgsl_bo_init_dmabuf,
       .bo_export_dmabuf = kgsl_bo_export_dmabuf,
       .bo_map = kgsl_bo_map,
+      .bo_unmap = tu_linux_bo_unmap,
       .bo_allow_dump = kgsl_bo_allow_dump,
       .bo_finish = kgsl_bo_finish,
       .submit_create = kgsl_submit_create,
