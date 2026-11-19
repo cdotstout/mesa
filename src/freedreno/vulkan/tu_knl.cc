@@ -7,23 +7,14 @@
  * Copyright © 2015 Intel Corporation
  */
 
-#include <fcntl.h>
-
-#ifdef MAJOR_IN_MKDEV
-#include <sys/mkdev.h>
-#endif
-#ifdef MAJOR_IN_SYSMACROS
-#include <sys/sysmacros.h>
-#endif
-
 #include <sys/mman.h>
 
 #include "util/cache_ops.h"
-#include "util/libdrm.h"
 #include "vk_debug_utils.h"
 
 #include "tu_device.h"
 #include "tu_knl.h"
+#include "tu_linux.h"
 #include "tu_queue.h"
 #include "tu_rmv.h"
 
@@ -401,158 +392,8 @@ tu_queue_submit(struct tu_queue *queue, void *submit,
 VkResult
 tu_enumerate_devices(struct vk_instance *vk_instance)
 {
-#ifdef TU_HAS_KGSL
    struct tu_instance *instance =
       container_of(vk_instance, struct tu_instance, vk);
 
-   static const char path[] = "/dev/kgsl-3d0";
-   int fd;
-
-   fd = open(path, O_RDWR | O_CLOEXEC);
-   if (fd < 0) {
-      if (errno == ENOENT)
-         return VK_ERROR_INCOMPATIBLE_DRIVER;
-
-      return vk_errorf(instance, VK_ERROR_INITIALIZATION_FAILED,
-                       "failed to open device %s", path);
-   }
-
-   VkResult result = tu_knl_kgsl_load(instance, fd);
-   if (result != VK_SUCCESS) {
-      close(fd);
-      return result;
-   }
-
-   if (TU_DEBUG(STARTUP))
-      mesa_logi("Found compatible device '%s'.", path);
-
-   return result;
-#else
-   return VK_ERROR_INCOMPATIBLE_DRIVER;
-#endif
-}
-
-/**
- * Enumeration entrypoint for drm devices
- */
-VkResult
-tu_physical_device_try_create(struct vk_instance *vk_instance,
-                              struct _drmDevice *drm_device,
-                              struct vk_physical_device **out)
-{
-   struct tu_instance *instance =
-      container_of(vk_instance, struct tu_instance, vk);
-
-   /* Note that "msm" is a platform device, but "virtio_gpu" is a pci
-    * device.  In general we shouldn't care about the bus type.
-    */
-   if (!(drm_device->available_nodes & (1 << DRM_NODE_RENDER)))
-      return VK_ERROR_INCOMPATIBLE_DRIVER;
-
-   const char *primary_path = drm_device->nodes[DRM_NODE_PRIMARY];
-   const char *path = drm_device->nodes[DRM_NODE_RENDER];
-   drmVersionPtr version;
-   int fd;
-   int master_fd = -1;
-
-   fd = open(path, O_RDWR | O_CLOEXEC);
-   if (fd < 0) {
-      return vk_startup_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
-                               "failed to open device %s", path);
-   }
-
-   version = drmGetVersion(fd);
-   if (!version) {
-      close(fd);
-      return vk_startup_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
-                               "failed to query kernel driver version for device %s",
-                               path);
-   }
-
-   struct tu_physical_device *device = NULL;
-
-   VkResult result = VK_ERROR_INCOMPATIBLE_DRIVER;
-
-#ifdef TU_HAS_VIRTIO
-   if (debug_get_bool_option("FD_FORCE_VTEST", false)) {
-      result = tu_knl_drm_virtio_load(instance, -1, version, &device);
-      path = "";
-   } else
-#endif
-   if (strcmp(version->name, "msm") == 0) {
-#ifdef TU_HAS_MSM
-      result = tu_knl_drm_msm_load(instance, fd, version, &device);
-#endif
-   } else if (strcmp(version->name, "virtio_gpu") == 0) {
-#ifdef TU_HAS_VIRTIO
-      result = tu_knl_drm_virtio_load(instance, fd, version, &device);
-#endif
-   } else if (TU_DEBUG(STARTUP)) {
-      result = vk_startup_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
-                                 "device %s (%s) is not compatible with turnip",
-                                 path, version->name);
-   }
-
-   if (result != VK_SUCCESS)
-      goto out;
-
-   assert(device);
-
-   if (instance->vk.enabled_extensions.KHR_display) {
-      master_fd = open(primary_path, O_RDWR | O_CLOEXEC);
-   }
-
-   device->master_fd = master_fd;
-   device->kgsl_dma_fd = -1;
-
-   assert(strlen(path) < ARRAY_SIZE(device->fd_path));
-   snprintf(device->fd_path, ARRAY_SIZE(device->fd_path), "%s", path);
-
-   struct stat st;
-
-   if (stat(primary_path, &st) == 0) {
-      device->has_master = true;
-      device->master_major = major(st.st_rdev);
-      device->master_minor = minor(st.st_rdev);
-   } else {
-      device->has_master = false;
-      device->master_major = 0;
-      device->master_minor = 0;
-   }
-
-   if (strlen(path) == 0) {
-      /* if vtest, then fake it: */
-      device->has_local = true;
-      device->local_major = 226;
-      device->local_minor = 128;
-   } else if (stat(path, &st) == 0) {
-      device->has_local = true;
-      device->local_major = major(st.st_rdev);
-      device->local_minor = minor(st.st_rdev);
-   } else {
-      result = vk_errorf(instance, VK_ERROR_INITIALIZATION_FAILED,
-                         "failed to stat DRM render node %s", path);
-      goto out;
-   }
-
-   result = tu_physical_device_init(device, instance);
-   if (result != VK_SUCCESS)
-      goto out;
-
-   if (TU_DEBUG(STARTUP))
-      mesa_logi("Found compatible device '%s' (%s).", path, version->name);
-
-   *out = &device->vk;
-
-out:
-   if (result != VK_SUCCESS) {
-      if (master_fd != -1)
-         close(master_fd);
-      close(fd);
-      vk_free(&instance->vk.alloc, device);
-   }
-
-   drmFreeVersion(version);
-
-   return result;
+   return tu_linux_enumerate_kgsl(instance);
 }

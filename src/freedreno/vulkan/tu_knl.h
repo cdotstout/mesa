@@ -304,10 +304,6 @@ VkResult tu_knl_drm_virtio_load(struct tu_instance *instance,
 
 VkResult
 tu_enumerate_devices(struct vk_instance *vk_instance);
-VkResult
-tu_physical_device_try_create(struct vk_instance *vk_instance,
-                              struct _drmDevice *drm_device,
-                              struct vk_physical_device **out);
 
 VkResult
 tu_drm_device_init(struct tu_device *dev);

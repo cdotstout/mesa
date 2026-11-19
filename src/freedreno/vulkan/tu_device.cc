@@ -46,6 +46,7 @@
 #include "tu_descriptor_set.h"
 #include "tu_dynamic_rendering.h"
 #include "tu_image.h"
+#include "tu_linux.h"
 #include "tu_pass.h"
 #include "tu_query_pool.h"
 #include "tu_queue.h"
@@ -2030,8 +2031,10 @@ tu_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
       return vk_error(NULL, result);
    }
 
+#ifdef HAVE_LIBDRM
    instance->vk.physical_devices.try_create_for_drm =
-      tu_physical_device_try_create;
+      tu_linux_physical_device_try_create;
+#endif
    instance->vk.physical_devices.enumerate = tu_enumerate_devices;
    instance->vk.physical_devices.destroy = tu_destroy_physical_device;
 
