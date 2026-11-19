@@ -2986,9 +2986,11 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    if (physical_device->instance->vk.trace_mode & VK_TRACE_MODE_RMV)
       tu_memory_trace_init(device);
 
+#ifdef HAVE_LIBDRM
    /* kgsl is not a drm device: */
    if (!is_kgsl(physical_device->instance) && (device->fd >= 0))
       vk_device_set_drm_fd(&device->vk, device->fd);
+#endif
 
    struct tu6_global *global = NULL;
    uint32_t global_size = sizeof(struct tu6_global);
