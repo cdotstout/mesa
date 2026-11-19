@@ -209,6 +209,14 @@ tu_fence_before(uint32_t a, uint32_t b)
 }
 
 VkResult
+tu_allocate_userspace_iova(struct tu_device *dev,
+                           uint64_t size,
+                           uint64_t align,
+                           uint64_t client_iova,
+                           enum tu_bo_alloc_flags flags,
+                           uint64_t *iova);
+
+VkResult
 tu_bo_init_new_explicit_iova(struct tu_device *dev,
                              struct vk_object_base *base,
                              struct tu_bo **out_bo,
