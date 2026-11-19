@@ -202,6 +202,20 @@ struct tu_zombie_vma {
 };
 
 VkResult
+tu_allocate_userspace_iova(struct tu_device *dev,
+                           uint64_t size,
+                           uint64_t align,
+                           uint64_t client_iova,
+                           enum tu_bo_alloc_flags flags,
+                           uint64_t *iova);
+
+static inline bool
+tu_fence_before(uint32_t a, uint32_t b)
+{
+   return (int32_t)(a - b) < 0;
+}
+
+VkResult
 tu_bo_init_new_explicit_iova(struct tu_device *dev,
                              struct vk_object_base *base,
                              struct tu_bo **out_bo,
