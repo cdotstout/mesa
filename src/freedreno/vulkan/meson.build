@@ -65,7 +65,10 @@ libtu_files = files(
 )
 
 if ['linux', 'android'].contains(host_machine.system())
-  libtu_files += files('tu_cs_breadcrumbs.cc')
+  libtu_files += files(
+    'tu_cs_breadcrumbs.cc',
+    'tu_linux.cc',
+  )
 endif
 
 libtu_files += custom_target(
