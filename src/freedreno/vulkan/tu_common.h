@@ -55,7 +55,9 @@
 #include "vk_debug_report.h"
 #include "vk_device.h"
 #include "vk_dispatch_table.h"
+#ifdef HAVE_LIBDRM
 #include "vk_drm_syncobj.h"
+#endif
 #include "vk_extensions.h"
 #include "vk_format.h"
 #include "vk_image.h"

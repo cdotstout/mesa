@@ -11,7 +11,9 @@
 #include "drm-uapi/drm_fourcc.h"
 
 #include "vk_util.h"
+#ifdef HAVE_LIBDRM
 #include "wsi_common_drm.h"
+#endif
 
 #include "tu_device.h"
 
@@ -22,16 +24,14 @@ tu_wsi_proc_addr(VkPhysicalDevice physicalDevice, const char *pName)
    return vk_instance_get_proc_addr_unchecked(&pdevice->instance->vk, pName);
 }
 
+#ifdef HAVE_LIBDRM
 static bool
 tu_wsi_can_present_on_device(VkPhysicalDevice physicalDevice, int fd)
 {
-#ifdef HAVE_LIBDRM
    VK_FROM_HANDLE(tu_physical_device, pdevice, physicalDevice);
    return wsi_common_drm_devices_equal(fd, pdevice->local_fd);
-#else
-   return true;
-#endif
 }
+#endif
 
 VkResult
 tu_wsi_init(struct tu_physical_device *physical_device)
@@ -50,8 +50,10 @@ tu_wsi_init(struct tu_physical_device *physical_device)
       return result;
 
    physical_device->wsi_device.supports_modifiers = true;
+#ifdef HAVE_LIBDRM
    physical_device->wsi_device.can_present_on_device =
       tu_wsi_can_present_on_device;
+#endif
 
    physical_device->vk.wsi_device = &physical_device->wsi_device;
 
