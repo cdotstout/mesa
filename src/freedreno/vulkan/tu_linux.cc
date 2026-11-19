@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #ifdef MAJOR_IN_MKDEV
@@ -25,6 +26,24 @@
 #include "tu_device.h"
 #include "tu_knl.h"
 #include "tu_linux.h"
+
+VkResult
+tu_linux_bo_unmap(struct tu_device *dev, struct tu_bo *bo, bool reserve)
+{
+   if (reserve) {
+      void *map = mmap(bo->map, bo->size, PROT_NONE,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+      if (map == MAP_FAILED)
+         return vk_errorf(dev, VK_ERROR_MEMORY_MAP_FAILED,
+                          "Failed to replace mapping with reserved memory");
+   } else {
+      munmap(bo->map, bo->size);
+   }
+
+   bo->map = NULL;
+
+   return VK_SUCCESS;
+}
 
 VkResult
 tu_linux_enumerate_kgsl(struct tu_instance *instance)

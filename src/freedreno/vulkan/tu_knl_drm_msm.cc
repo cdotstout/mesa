@@ -24,6 +24,7 @@
 #include "tu_dynamic_rendering.h"
 #include "tu_knl.h"
 #include "tu_knl_drm.h"
+#include "tu_linux.h"
 #include "tu_queue.h"
 #include "tu_rmv.h"
 
@@ -1317,6 +1318,7 @@ static const struct tu_knl msm_knl_funcs = {
       .bo_init_dmabuf = msm_bo_init_dmabuf,
       .bo_export_dmabuf = tu_drm_export_dmabuf,
       .bo_map = msm_bo_map,
+      .bo_unmap = tu_linux_bo_unmap,
       .bo_allow_dump = msm_bo_allow_dump,
       .bo_finish = msm_bo_finish,
       .bo_set_metadata = msm_bo_set_metadata,
