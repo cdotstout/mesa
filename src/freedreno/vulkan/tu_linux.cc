@@ -19,11 +19,13 @@
 #include <sys/sysmacros.h>
 #endif
 
+#include "drm-uapi/drm_fourcc.h"
 #ifdef HAVE_LIBDRM
 #include "util/libdrm.h"
 #endif
 
 #include "tu_device.h"
+#include "tu_image.h"
 #include "tu_knl.h"
 #include "tu_linux.h"
 
@@ -196,3 +198,106 @@ out:
    return result;
 }
 #endif /* HAVE_LIBDRM */
+
+void
+tu_linux_physical_device_finish_fd(struct tu_physical_device *device)
+{
+   if (device->local_fd >= 0)
+      close(device->local_fd);
+   if (device->master_fd != -1)
+      close(device->master_fd);
+   if (device->kgsl_dma_fd != -1)
+      close(device->kgsl_dma_fd);
+}
+
+void
+tu_linux_device_finish_fd(struct tu_device *device)
+{
+   if (device->vm_bind_fence_fd != -1)
+      close(device->vm_bind_fence_fd);
+}
+
+VkResult
+tu_linux_import_memory_fd(struct tu_device *device,
+                          struct tu_device_memory *mem,
+                          uint64_t size,
+                          uint64_t alignment,
+                          enum tu_bo_alloc_flags alloc_flags,
+                          const VkImportMemoryFdInfoKHR *fd_info)
+{
+   assert(fd_info->handleType ==
+             VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
+          fd_info->handleType ==
+             VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+
+   /*
+    * TODO Importing the same fd twice gives us the same handle without
+    * reference counting.  We need to maintain a per-instance handle-to-bo
+    * table and add reference count to tu_bo.
+    */
+   VkResult result = tu_bo_init_dmabuf(device, &mem->bo, size, alignment,
+                                       alloc_flags, fd_info->fd);
+   if (result == VK_SUCCESS) {
+      /* take ownership and close the fd */
+      close(fd_info->fd);
+   }
+
+   return result;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+tu_GetMemoryFdKHR(VkDevice _device,
+                  const VkMemoryGetFdInfoKHR *pGetFdInfo,
+                  int *pFd)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+   VK_FROM_HANDLE(tu_device_memory, memory, pGetFdInfo->memory);
+
+   assert(pGetFdInfo->sType == VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR);
+
+   /* At the moment, we support only the below handle types. */
+   assert(pGetFdInfo->handleType ==
+             VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
+          pGetFdInfo->handleType ==
+             VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+
+   int prime_fd = tu_bo_export_dmabuf(device, memory->bo);
+   if (prime_fd < 0)
+      return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+
+   *pFd = prime_fd;
+
+   if (memory->image) {
+      struct fdl_layout *l = &memory->image->layout[0];
+      uint64_t modifier;
+      if (l->ubwc) {
+         modifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
+      } else if (l->tile_mode == 2) {
+         modifier = DRM_FORMAT_MOD_QCOM_TILED2;
+      } else if (l->tile_mode == 3) {
+         modifier = DRM_FORMAT_MOD_QCOM_TILED3;
+      } else {
+         assert(!l->tile_mode);
+         modifier = DRM_FORMAT_MOD_LINEAR;
+      }
+      struct fdl_metadata metadata = {
+         .modifier = modifier,
+      };
+      tu_bo_set_metadata(device, memory->bo, &metadata, sizeof(metadata));
+   }
+
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+tu_GetMemoryFdPropertiesKHR(VkDevice _device,
+                            VkExternalMemoryHandleTypeFlagBits handleType,
+                            int fd,
+                            VkMemoryFdPropertiesKHR *pMemoryFdProperties)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+   assert(handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+   pMemoryFdProperties->memoryTypeBits =
+      (1 << device->physical_device->memory.non_lazy_type_count) - 1;
+   return VK_SUCCESS;
+}

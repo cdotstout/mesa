@@ -9,13 +9,6 @@
 
 #include "tu_device.h"
 
-#ifdef MAJOR_IN_MKDEV
-#include <sys/mkdev.h>
-#endif
-#ifdef MAJOR_IN_SYSMACROS
-#include <sys/sysmacros.h>
-#endif
-
 #include "drm-uapi/drm_fourcc.h"
 #include "git_sha1.h"
 #include "perfcntrs/freedreno_perfcntr.h"
@@ -1841,11 +1834,11 @@ tu_physical_device_init(struct tu_physical_device *device,
       device->memory.type_count++;
    }
 
-   /* kgsl leaves local_major/minor zeroed, which is fine as it only ever
-    * exposes a single device.
-    */
+   fd_get_driver_uuid(device->driver_uuid);
+   fd_get_device_uuid(device->device_uuid, &device->dev_id);
+
    device->memory_budget = vk_memory_budget_acquire(
-      makedev(device->local_major, device->local_minor));
+      vk_memory_budget_key_from_uuid(device->device_uuid));
    if (!device->memory_budget) {
       result = vk_startup_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
                                  "memory budget alloc fail");
@@ -1865,9 +1858,6 @@ tu_physical_device_init(struct tu_physical_device *device,
       device->ubwc_config.macrotile_mode =
          static_cast<enum fdl_macrotile_mode>(info.macrotile_mode);
    }
-
-   fd_get_driver_uuid(device->driver_uuid);
-   fd_get_device_uuid(device->device_uuid, &device->dev_id);
 
    struct vk_physical_device_dispatch_table dispatch_table;
    vk_physical_device_dispatch_table_from_entrypoints(
@@ -1951,12 +1941,7 @@ tu_physical_device_finish(struct tu_physical_device *device)
    tu_wsi_finish(device);
 #endif
 
-   close(device->local_fd);
-   if (device->master_fd != -1)
-      close(device->master_fd);
-
-   if (device->kgsl_dma_fd != -1)
-      close(device->kgsl_dma_fd);
+   tu_linux_physical_device_finish_fd(device);
 
    disk_cache_destroy(device->vk.disk_cache);
    vk_free(&device->instance->vk.alloc, const_cast<char *>(device->name));
@@ -3450,8 +3435,7 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
 
    tu_bo_finish(device, device->global_bo);
 
-   if (device->vm_bind_fence_fd != -1)
-      close(device->vm_bind_fence_fd);
+   tu_linux_device_finish_fd(device);
 
    if (device->vis_stream_bo)
       tu_bo_finish(device, device->vis_stream_bo);
@@ -3789,23 +3773,9 @@ tu_AllocateMemory(VkDevice _device,
    const uint64_t alignment = mem->vk.alignment;
 
    if (fd_info && fd_info->handleType) {
-      assert(fd_info->handleType ==
-                VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-             fd_info->handleType ==
-                VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
-
-      /*
-       * TODO Importing the same fd twice gives us the same handle without
-       * reference counting.  We need to maintain a per-instance handle-to-bo
-       * table and add reference count to tu_bo.
-       */
-      result =
-         tu_bo_init_dmabuf(device, &mem->bo, pAllocateInfo->allocationSize,
-                           alignment, alloc_flags, fd_info->fd);
-      if (result == VK_SUCCESS) {
-         /* take ownership and close the fd */
-         close(fd_info->fd);
-      }
+      result = tu_linux_import_memory_fd(device, mem,
+                                         pAllocateInfo->allocationSize,
+                                         alignment, alloc_flags, fd_info);
    } else if (mem->vk.ahardware_buffer) {
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
       const native_handle_t *handle = AHardwareBuffer_getNativeHandle(mem->vk.ahardware_buffer);
@@ -4478,63 +4448,6 @@ tu_DestroyFramebuffer(VkDevice _device,
       tu_destroy_memory(device, fb->color_mem);
 
    vk_object_free(&device->vk, pAllocator, fb);
-}
-
-VKAPI_ATTR VkResult VKAPI_CALL
-tu_GetMemoryFdKHR(VkDevice _device,
-                  const VkMemoryGetFdInfoKHR *pGetFdInfo,
-                  int *pFd)
-{
-   VK_FROM_HANDLE(tu_device, device, _device);
-   VK_FROM_HANDLE(tu_device_memory, memory, pGetFdInfo->memory);
-
-   assert(pGetFdInfo->sType == VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR);
-
-   /* At the moment, we support only the below handle types. */
-   assert(pGetFdInfo->handleType ==
-             VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-          pGetFdInfo->handleType ==
-             VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
-
-   int prime_fd = tu_bo_export_dmabuf(device, memory->bo);
-   if (prime_fd < 0)
-      return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
-
-   *pFd = prime_fd;
-
-   if (memory->image) {
-      struct fdl_layout *l = &memory->image->layout[0];
-      uint64_t modifier;
-      if (l->ubwc) {
-         modifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
-      } else if (l->tile_mode == 2) {
-         modifier = DRM_FORMAT_MOD_QCOM_TILED2;
-      } else if (l->tile_mode == 3) {
-         modifier = DRM_FORMAT_MOD_QCOM_TILED3;
-      } else {
-         assert(!l->tile_mode);
-         modifier = DRM_FORMAT_MOD_LINEAR;
-      }
-      struct fdl_metadata metadata = {
-         .modifier = modifier,
-      };
-      tu_bo_set_metadata(device, memory->bo, &metadata, sizeof(metadata));
-   }
-
-   return VK_SUCCESS;
-}
-
-VKAPI_ATTR VkResult VKAPI_CALL
-tu_GetMemoryFdPropertiesKHR(VkDevice _device,
-                            VkExternalMemoryHandleTypeFlagBits handleType,
-                            int fd,
-                            VkMemoryFdPropertiesKHR *pMemoryFdProperties)
-{
-   VK_FROM_HANDLE(tu_device, device, _device);
-   assert(handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
-   pMemoryFdProperties->memoryTypeBits =
-      (1 << device->physical_device->memory.non_lazy_type_count) - 1;
-   return VK_SUCCESS;
 }
 
 VKAPI_ATTR void VKAPI_CALL
