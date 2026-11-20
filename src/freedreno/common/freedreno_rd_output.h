@@ -9,6 +9,7 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <zlib.h>
 
 #ifndef PATH_MAX
@@ -46,7 +47,7 @@ struct fd_rd_output {
    bool combine;
    gzFile file;
 
-   int trigger_fd;
+   FILE *trigger_file;
    uint32_t trigger_count;
 
    struct util_dynarray frame_ranges;
