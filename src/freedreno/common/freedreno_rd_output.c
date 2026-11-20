@@ -20,6 +20,7 @@
 #include "util/log.h"
 #include "util/u_atomic.h"
 #include "util/u_debug.h"
+#include "util/u_printf.h"
 
 static const struct debug_control fd_rd_dump_options[] = {
    { "enable", FD_RD_DUMP_ENABLE },

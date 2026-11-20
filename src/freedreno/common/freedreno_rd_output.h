@@ -6,9 +6,14 @@
 #ifndef __FREEDRENO_RD_OUTPUT_H__
 #define __FREEDRENO_RD_OUTPUT_H__
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <zlib.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 #include "redump.h"
 #include "util/u_dynarray.h"
