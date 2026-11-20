@@ -49,6 +49,15 @@ struct tu_image
     * appear on an image that reaches a render pass.
     */
    uint64_t id;
+
+#ifdef TU_HAS_MAGMA
+   /* Pre-allocated host dedicated image buffer (e.g. Android AHB) adopted
+    * during tu_AllocateMemory when VkMemoryDedicatedAllocateInfo::image is set.
+    */
+   void *magma_dedicated_buf;
+   uint64_t magma_dedicated_size;
+   uint32_t magma_dedicated_cache_mode;
+#endif
 };
 VK_DEFINE_NONDISP_HANDLE_CASTS(tu_image, vk.base, VkImage, VK_OBJECT_TYPE_IMAGE)
 

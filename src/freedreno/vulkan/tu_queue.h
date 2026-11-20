@@ -36,6 +36,10 @@ struct tu_queue
    unsigned render_pass_idx;
 
    int fence;           /* timestamp/fence of the last queue submission */
+#ifdef TU_HAS_MAGMA
+   void *magma_queue;
+   void *magma_fence_sync;
+#endif
 };
 VK_DEFINE_HANDLE_CASTS(tu_queue, vk.base, VkQueue, VK_OBJECT_TYPE_QUEUE)
 

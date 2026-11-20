@@ -157,6 +157,12 @@ if ['linux', 'android'].contains(host_machine.system())
   endif
 endif
 
+if with_freedreno_magma
+  tu_flags += '-DTU_HAS_MAGMA'
+  libtu_files += files('tu_knl_magma.cc')
+  tu_deps += [idep_magma_ffi, idep_vk_magma_sync]
+endif
+
 tu_build_id = get_option('tu-build-id')
 if tu_build_id != ''
   tu_flags += '-DTU_BUILD_ID_OVERRIDE="' + tu_build_id + '"'
