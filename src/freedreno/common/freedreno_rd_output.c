@@ -158,6 +158,14 @@ fd_rd_output_allowed(struct fd_rd_output *output, uint32_t frame, uint32_t submi
    return false;
 }
 
+static void
+fd_rd_output_trigger_path(const struct fd_rd_output *output, char *file_path,
+                          size_t file_path_size)
+{
+   snprintf(file_path, file_path_size, "%s/%s_trigger",
+            fd_rd_dump_env.output_path, output->name);
+}
+
 void
 fd_rd_output_init(struct fd_rd_output *output, const char* output_name)
 {
@@ -186,8 +194,7 @@ fd_rd_output_init(struct fd_rd_output *output, const char* output_name)
 
    if (FD_RD_DUMP(TRIGGER)) {
       char file_path[PATH_MAX];
-      snprintf(file_path, sizeof(file_path), "%s/%s_trigger",
-               fd_rd_dump_env.output_path, output->name);
+      fd_rd_output_trigger_path(output, file_path, sizeof(file_path));
       output->trigger_fd = open(file_path, O_RDWR | O_CREAT | O_TRUNC, 0600);
    }
 
@@ -212,8 +219,7 @@ fd_rd_output_fini(struct fd_rd_output *output)
        * instead of having to spend memory to store it in the struct.
        */
       char file_path[PATH_MAX];
-      snprintf(file_path, sizeof(file_path), "%s/%s_trigger",
-               fd_rd_dump_env.output_path, output->name);
+      fd_rd_output_trigger_path(output, file_path, sizeof(file_path));
       unlink(file_path);
    }
 
