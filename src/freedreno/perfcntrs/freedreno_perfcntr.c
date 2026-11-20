@@ -9,10 +9,12 @@
 #include <stddef.h>
 
 #include "util/hash_table.h"
+#ifdef HAVE_LIBDRM
 #include "util/libdrm.h"
+#include "drm-uapi/msm_drm.h"
+#endif
 #include "util/ralloc.h"
 
-#include "drm-uapi/msm_drm.h"
 #include "util/bitset.h"
 #include "util/simple_mtx.h"
 #include "freedreno_common.h"
@@ -82,8 +84,10 @@ struct fd_perfcntr_state {
    unsigned nr_groups;
    const struct fd_perfcntr_group *groups;
 
+#ifdef HAVE_LIBDRM
    struct drm_msm_perfcntr_group *group_configs;
    struct drm_msm_perfcntr_config config;
+#endif
 
    /* bitmask of assigned counters per group: */
    assigned_counters_t *assigned_counters;
@@ -111,6 +115,7 @@ update_group_counters(struct fd_perfcntr_state *perfcntrs, int group_idx)
 {
    int ret = 0;
 
+#ifdef HAVE_LIBDRM
    /* Update reserved config with kernel if it changes.  We might not
     * be assiging/releasing the last counter (and we cannot feasibly
     * re-map existing assigned counters to compact away gaps in the
@@ -123,6 +128,7 @@ update_group_counters(struct fd_perfcntr_state *perfcntrs, int group_idx)
       perfcntrs->group_configs[group_idx].nr_countables = nr;
       ret = update_reserved_counters(perfcntrs);
    }
+#endif
 
    return ret;
 }
@@ -146,6 +152,7 @@ fd_perfcntr_state_alloc(const struct fd_dev_id *id, int fd)
    perfcntrs->id = id;
    perfcntrs->nr_groups = nr_groups;
    perfcntrs->groups = groups;
+#ifdef HAVE_LIBDRM
    perfcntrs->group_configs =
       rzalloc_array(perfcntrs, struct drm_msm_perfcntr_group, nr_groups);
    if (!perfcntrs->group_configs) {
@@ -163,6 +170,7 @@ fd_perfcntr_state_alloc(const struct fd_dev_id *id, int fd)
       .groups = VOID2U64(perfcntrs->group_configs),
       .group_stride = sizeof(struct drm_msm_perfcntr_group),
    };
+#endif
 
    perfcntrs->assigned_counters = rzalloc_array(perfcntrs, assigned_counters_t, nr_groups);
    if (!perfcntrs->assigned_counters) {
@@ -189,8 +197,10 @@ fd_perfcntr_state_free(struct fd_perfcntr_state *perfcntrs)
    if (!perfcntrs)
       return;
 
+#ifdef HAVE_LIBDRM
    perfcntrs->config.nr_groups = 0;
    update_reserved_counters(perfcntrs);
+#endif
    ralloc_free(perfcntrs);
 }
 
