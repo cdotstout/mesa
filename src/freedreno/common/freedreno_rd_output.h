@@ -6,9 +6,15 @@
 #ifndef __FREEDRENO_RD_OUTPUT_H__
 #define __FREEDRENO_RD_OUTPUT_H__
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <zlib.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 #include "redump.h"
 #include "util/u_dynarray.h"
@@ -41,7 +47,7 @@ struct fd_rd_output {
    bool combine;
    gzFile file;
 
-   int trigger_fd;
+   FILE *trigger_file;
    uint32_t trigger_count;
 
    struct util_dynarray frame_ranges;

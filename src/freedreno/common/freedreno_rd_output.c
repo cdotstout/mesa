@@ -7,19 +7,17 @@
 
 #include <assert.h>
 #include <ctype.h>
-#include <fcntl.h>
 #include <inttypes.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include "c11/threads.h"
 #include "util/detect_os.h"
 #include "util/log.h"
 #include "util/u_atomic.h"
 #include "util/u_debug.h"
+#include "util/u_printf.h"
 
 static const struct debug_control fd_rd_dump_options[] = {
    { "enable", FD_RD_DUMP_ENABLE },
@@ -157,6 +155,14 @@ fd_rd_output_allowed(struct fd_rd_output *output, uint32_t frame, uint32_t submi
    return false;
 }
 
+static void
+fd_rd_output_trigger_path(const struct fd_rd_output *output, char *file_path,
+                          size_t file_path_size)
+{
+   snprintf(file_path, file_path_size, "%s/%s_trigger",
+            fd_rd_dump_env.output_path, output->name);
+}
+
 void
 fd_rd_output_init(struct fd_rd_output *output, const char* output_name)
 {
@@ -171,7 +177,7 @@ fd_rd_output_init(struct fd_rd_output *output, const char* output_name)
 
    output->combine = false;
    output->file = NULL;
-   output->trigger_fd = -1;
+   output->trigger_file = NULL;
    output->trigger_count = 0;
 
    if (FD_RD_DUMP(COMBINE)) {
@@ -185,9 +191,8 @@ fd_rd_output_init(struct fd_rd_output *output, const char* output_name)
 
    if (FD_RD_DUMP(TRIGGER)) {
       char file_path[PATH_MAX];
-      snprintf(file_path, sizeof(file_path), "%s/%s_trigger",
-               fd_rd_dump_env.output_path, output->name);
-      output->trigger_fd = open(file_path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+      fd_rd_output_trigger_path(output, file_path, sizeof(file_path));
+      output->trigger_file = fopen(file_path, "w+b");
    }
 
    fd_rd_parse_dump_range("FD_RD_DUMP_FRAMES", &output->frame_ranges);
@@ -204,16 +209,15 @@ fd_rd_output_fini(struct fd_rd_output *output)
       gzclose(output->file);
    }
 
-   if (output->trigger_fd >= 0) {
-      close(output->trigger_fd);
+   if (output->trigger_file != NULL) {
+      fclose(output->trigger_file);
 
       /* Remove the trigger file. The filename is reconstructed here
        * instead of having to spend memory to store it in the struct.
        */
       char file_path[PATH_MAX];
-      snprintf(file_path, sizeof(file_path), "%s/%s_trigger",
-               fd_rd_dump_env.output_path, output->name);
-      unlink(file_path);
+      fd_rd_output_trigger_path(output, file_path, sizeof(file_path));
+      remove(file_path);
    }
 
    util_dynarray_fini(&output->frame_ranges);
@@ -228,36 +232,46 @@ fd_rd_output_update_trigger_count(struct fd_rd_output *output)
    /* Retrieve the trigger file size, only attempt to update the trigger
     * value if anything was actually written to that file.
     */
-   struct stat stat;
-   if (fstat(output->trigger_fd, &stat) != 0) {
-      mesa_loge("[fd_rd_output] failed to acccess the %s trigger file",
+   if (!output->trigger_file ||
+       fseek(output->trigger_file, 0, SEEK_END) != 0) {
+      mesa_loge("[fd_rd_output] failed to access the %s trigger file",
                 output->name);
       return;
    }
 
-   if (stat.st_size == 0)
-      return;
-
-   char trigger_data[32];
-   int ret = read(output->trigger_fd, trigger_data, sizeof(trigger_data));
-   if (ret < 0) {
-      mesa_loge("[fd_rd_output] failed to read from the %s trigger file",
+   long file_size = ftell(output->trigger_file);
+   if (file_size < 0) {
+      mesa_loge("[fd_rd_output] failed to access the %s trigger file",
                 output->name);
       return;
    }
-   int num_read = MIN2(ret, sizeof(trigger_data) - 1);
 
-   /* After reading from it, the trigger file should be reset, which means
-    * moving the file offset to the start of the file as well as truncating
-    * it to zero bytes.
-    */
-   if (lseek(output->trigger_fd, 0, SEEK_SET) < 0) {
+   if (file_size == 0)
+      return;
+
+   if (fseek(output->trigger_file, 0, SEEK_SET) != 0) {
       mesa_loge("[fd_rd_output] failed to reset the %s trigger file position",
                 output->name);
       return;
    }
 
-   if (ftruncate(output->trigger_fd, 0) < 0) {
+   char trigger_data[32];
+   size_t num_read = fread(trigger_data, 1, sizeof(trigger_data) - 1,
+                           output->trigger_file);
+   if (num_read == 0 && ferror(output->trigger_file)) {
+      mesa_loge("[fd_rd_output] failed to read from the %s trigger file",
+                output->name);
+      clearerr(output->trigger_file);
+      return;
+   }
+
+   /* After reading from it, the trigger file should be reset, which means
+    * truncating it to zero bytes and positioning it at the start of the file.
+    */
+   char file_path[PATH_MAX];
+   fd_rd_output_trigger_path(output, file_path, sizeof(file_path));
+   output->trigger_file = freopen(file_path, "w+b", output->trigger_file);
+   if (!output->trigger_file) {
       mesa_loge("[fd_rd_output] failed to truncate the %s trigger file",
                 output->name);
       return;
