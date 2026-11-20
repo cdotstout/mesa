@@ -107,6 +107,12 @@ struct tu_physical_device
 
    int kgsl_dma_fd;
    enum tu_kgsl_dma_type kgsl_dma_type;
+#ifdef TU_HAS_MAGMA
+   void *magma_physical_device;
+   uint32_t magma_supported_cache_modes;
+   uint64_t magma_mem_alignment;
+   uint64_t magma_timestamp_freq;
+#endif
 
    uint32_t gmem_size;
    uint64_t gmem_base;
@@ -466,6 +472,11 @@ struct tu_device
 
 #ifdef TU_HAS_VIRTIO
    struct tu_virtio_device *vdev;
+#endif
+#ifdef TU_HAS_MAGMA
+   void *magma_dev;
+   void *magma_address_space;
+   void *magma_state;
 #endif
 
    uint32_t submit_count;
