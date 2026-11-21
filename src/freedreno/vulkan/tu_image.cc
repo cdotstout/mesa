@@ -963,6 +963,10 @@ tu_CreateImage(VkDevice _device,
 {
    uint64_t modifier = DRM_FORMAT_MOD_INVALID;
    const VkSubresourceLayout *plane_layouts = NULL;
+#ifdef TU_HAS_MAGMA
+   VkSubresourceLayout magma_plane_layouts[TU_MAX_PLANE_COUNT];
+   bool use_magma_dedicated = false;
+#endif
    VkResult result;
 
    VK_FROM_HANDLE(tu_device, device, _device);
@@ -991,13 +995,16 @@ tu_CreateImage(VkDevice _device,
       return VK_SUCCESS;
    }
 
+   const VkImageDrmFormatModifierListCreateInfoEXT *mod_info = NULL;
+   const VkImageDrmFormatModifierExplicitCreateInfoEXT *drm_explicit_info = NULL;
+   const struct wsi_image_create_info *wsi_info =
+      vk_find_struct_const(pCreateInfo->pNext, WSI_IMAGE_CREATE_INFO_MESA);
+
    if (pCreateInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
-      const VkImageDrmFormatModifierListCreateInfoEXT *mod_info =
-         vk_find_struct_const(pCreateInfo->pNext,
-                              IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
-      const VkImageDrmFormatModifierExplicitCreateInfoEXT *drm_explicit_info =
-         vk_find_struct_const(pCreateInfo->pNext,
-                              IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
+      mod_info = vk_find_struct_const(
+         pCreateInfo->pNext, IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
+      drm_explicit_info = vk_find_struct_const(
+         pCreateInfo->pNext, IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
 
       assert(mod_info || drm_explicit_info);
 
@@ -1025,8 +1032,6 @@ tu_CreateImage(VkDevice _device,
          plane_layouts = drm_explicit_info->pPlaneLayouts;
       }
    } else {
-      const struct wsi_image_create_info *wsi_info =
-         vk_find_struct_const(pCreateInfo->pNext, WSI_IMAGE_CREATE_INFO_MESA);
       if (wsi_info && wsi_info->scanout)
          modifier = DRM_FORMAT_MOD_LINEAR;
    }
@@ -1044,11 +1049,38 @@ tu_CreateImage(VkDevice _device,
       modifier = eci.drmFormatModifier;
    }
 
+#ifdef TU_HAS_MAGMA
+   if (!drm_explicit_info && !vk_image_is_android_native_buffer(&image->vk)) {
+      uint64_t magma_modifier = DRM_FORMAT_MOD_INVALID;
+      result = tu_magma_alloc_dedicated_image(
+         device, image, pCreateInfo, mod_info, wsi_info, &magma_modifier,
+         magma_plane_layouts, &use_magma_dedicated);
+      if (result != VK_SUCCESS)
+         goto fail;
+      if (use_magma_dedicated) {
+         modifier = magma_modifier;
+         plane_layouts = magma_plane_layouts;
+      }
+   }
+#endif
+
    result = TU_CALLX(device, tu_image_init)(device, image, pCreateInfo,
                                              modifier, plane_layouts,
                                              TU_IMAGE_ID_ASSIGN);
    if (result != VK_SUCCESS)
       goto fail;
+
+#ifdef TU_HAS_MAGMA
+   if (use_magma_dedicated) {
+      if (image->magma_dedicated_size < image->total_size) {
+         result = vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                            "host dedicated image too small (%" PRIu64 " < %" PRIu64 ")",
+                            image->magma_dedicated_size, image->total_size);
+         goto fail;
+      }
+      image->total_size = MAX2(image->total_size, image->magma_dedicated_size);
+   }
+#endif
 
    /* This section is removed by the optimizer for non-ANDROID builds */
    if (vk_image_is_android_native_buffer(&image->vk)) {
@@ -1099,6 +1131,9 @@ tu_CreateImage(VkDevice _device,
 
    return VK_SUCCESS;
 fail:
+#ifdef TU_HAS_MAGMA
+   tu_magma_release_dedicated_image(image);
+#endif
    vk_image_destroy(&device->vk, alloc, &image->vk);
    return result;
 }
@@ -1119,6 +1154,10 @@ tu_DestroyImage(VkDevice _device,
 
 #ifdef HAVE_PERFETTO
    tu_perfetto_log_destroy_image(device, image);
+#endif
+
+#ifdef TU_HAS_MAGMA
+   tu_magma_release_dedicated_image(image);
 #endif
 
    if (image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) {
@@ -1251,6 +1290,10 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
             static_cast<VkMemoryDedicatedRequirements *>(ext);
          req->requiresDedicatedAllocation =
             image->vk.external_handle_types != 0;
+#ifdef TU_HAS_MAGMA
+         if (image->magma_dedicated_buf)
+            req->requiresDedicatedAllocation = VK_TRUE;
+#endif
          req->prefersDedicatedAllocation = req->requiresDedicatedAllocation;
          break;
       }

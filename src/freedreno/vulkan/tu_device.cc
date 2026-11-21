@@ -193,6 +193,12 @@ is_kgsl(struct tu_instance *instance)
    return strcmp(instance->knl->name, "kgsl") == 0;
 }
 
+static bool
+is_magma(struct tu_instance *instance)
+{
+   return strcmp(instance->knl->name, "magma") == 0;
+}
+
 static uint32_t
 tu_subgroup_size(const struct tu_physical_device *device)
 {
@@ -373,7 +379,8 @@ get_device_extensions(const struct tu_physical_device *device,
       .EXT_nested_command_buffer = true,
       .EXT_non_seamless_cube_map = true,
       .EXT_physical_device_drm = DETECT_OS_LINUX &&
-                                 !is_kgsl(device->instance),
+                                 !is_kgsl(device->instance) &&
+                                 (device->has_local || device->has_master),
       .EXT_pipeline_creation_cache_control = true,
       .EXT_pipeline_creation_feedback = true,
       .EXT_pipeline_robustness = true,
@@ -1950,6 +1957,10 @@ tu_physical_device_finish(struct tu_physical_device *device)
 
    tu_linux_physical_device_finish_fd(device);
 
+#ifdef TU_HAS_MAGMA
+   tu_knl_magma_physical_device_finish(device);
+#endif
+
    disk_cache_destroy(device->vk.disk_cache);
    vk_free(&device->instance->vk.alloc, const_cast<char *>(device->name));
 
@@ -2947,6 +2958,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    device->physical_device = physical_device;
    device->device_idx = device->physical_device->device_count++;
    device->vm_bind_fence_fd = -1;
+   device->va_start = physical_device->va_start;
+   device->va_size = physical_device->va_size;
 
    result = tu_drm_device_init(device);
    if (result != VK_SUCCESS) {
@@ -2983,8 +2996,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    if (physical_device->has_set_iova) {
       mtx_init(&device->vma_mutex, mtx_plain);
-      util_vma_heap_init(&device->vma, physical_device->va_start,
-                         ROUND_DOWN_TO(physical_device->va_size, os_page_size));
+      util_vma_heap_init(&device->vma, device->va_start,
+                         ROUND_DOWN_TO(device->va_size, os_page_size));
    }
 
    if (TU_DEBUG(BOS))
@@ -2994,8 +3007,9 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
       tu_memory_trace_init(device);
 
 #ifdef HAVE_LIBDRM
-   /* kgsl is not a drm device: */
-   if (!is_kgsl(physical_device->instance) && (device->fd >= 0))
+   /* kgsl and magma are not direct drm devices: */
+   if (!is_kgsl(physical_device->instance) &&
+       !is_magma(physical_device->instance) && (device->fd >= 0))
       vk_device_set_drm_fd(&device->vk, device->fd);
 #endif
 
@@ -3236,7 +3250,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    device->perfcntrs = fd_perfcntr_state_alloc(
       &physical_device->dev_id,
-      is_kgsl(physical_device->instance) ? -1 : device->fd);
+      (is_kgsl(physical_device->instance) || is_magma(physical_device->instance)) ? -1 : device->fd);
    if (!device->perfcntrs) {
       result = vk_startup_errorf(device->instance, VK_ERROR_OUT_OF_HOST_MEMORY, "failed to allocate perfcounter state");
       goto fail_autotune;
@@ -3778,6 +3792,10 @@ tu_AllocateMemory(VkDevice _device,
 
    const VkImportMemoryFdInfoKHR *fd_info =
       vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
+   const VkMemoryDedicatedAllocateInfo *dedicate_info =
+      vk_find_struct_const(pAllocateInfo->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
+   struct tu_image *dedicated_image =
+      dedicate_info ? tu_image_from_handle(dedicate_info->image) : NULL;
 
    const uint64_t alignment = mem->vk.alignment;
 
@@ -3794,6 +3812,27 @@ tu_AllocateMemory(VkDevice _device,
                                  handle->data[0]);
 #else
       result = VK_ERROR_FEATURE_NOT_PRESENT;
+#endif
+#ifdef TU_HAS_MAGMA
+   } else if (dedicated_image && dedicated_image->magma_dedicated_buf) {
+      uint64_t client_address = 0;
+
+      const VkMemoryOpaqueCaptureAddressAllocateInfo *replay_info =
+         vk_find_struct_const(pAllocateInfo->pNext,
+                              MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO);
+      if (replay_info && replay_info->opaqueCaptureAddress) {
+         client_address = replay_info->opaqueCaptureAddress;
+         alloc_flags |= TU_BO_ALLOC_REPLAYABLE;
+      }
+
+      char name[64] = "vkAlloc(ded)";
+      if (device->bo_sizes)
+         snprintf(name, ARRAY_SIZE(name), "vkAlloc(ded,%ldkb)",
+                  static_cast<long>(DIV_ROUND_UP(pAllocateInfo->allocationSize, 1024)));
+
+      result = tu_magma_bo_init_dedicated(device, &mem->vk.base, &mem->bo,
+                                          dedicated_image, alignment,
+                                          client_address, alloc_flags, name);
 #endif
    } else {
       uint64_t client_address = 0;
@@ -3842,13 +3881,7 @@ tu_AllocateMemory(VkDevice _device,
       return result;
    }
 
-   const VkMemoryDedicatedAllocateInfo *dedicate_info =
-      vk_find_struct_const(pAllocateInfo->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
-   if (dedicate_info) {
-      mem->image = tu_image_from_handle(dedicate_info->image);
-   } else {
-      mem->image = NULL;
-   }
+   mem->image = dedicated_image;
 
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
    if (mem->vk.ahardware_buffer && mem->image &&

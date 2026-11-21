@@ -380,6 +380,35 @@ tu_enumerate_devices(struct vk_instance *vk_instance)
 {
    struct tu_instance *instance =
       container_of(vk_instance, struct tu_instance, vk);
+   VkResult result = tu_linux_enumerate_kgsl(instance);
+   if (result != VK_ERROR_INCOMPATIBLE_DRIVER)
+      return result;
 
-   return tu_linux_enumerate_kgsl(instance);
+#ifdef TU_HAS_MAGMA
+#if !defined(HAVE_LIBDRM) || !DETECT_OS_LINUX
+   const bool try_magma = true;
+#else
+   const bool try_magma = getenv("VIRTGPU_KUMQUAT") != NULL;
+#endif
+   if (try_magma) {
+      struct tu_physical_device *device = NULL;
+      result = tu_knl_magma_load(instance, -1, NULL, &device);
+      if (result != VK_SUCCESS)
+         return result;
+
+      device->master_fd = -1;
+      device->kgsl_dma_fd = -1;
+
+      result = tu_physical_device_init(device, instance);
+      if (result != VK_SUCCESS) {
+         tu_knl_magma_physical_device_finish(device);
+         vk_free(&instance->vk.alloc, device);
+         return result;
+      }
+
+      list_addtail(&device->vk.link, &instance->vk.physical_devices.list);
+      return VK_SUCCESS;
+   }
+#endif
+   return VK_ERROR_INCOMPATIBLE_DRIVER;
 }

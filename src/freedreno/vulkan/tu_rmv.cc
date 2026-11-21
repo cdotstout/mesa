@@ -45,8 +45,8 @@ tu_rmv_fill_device_info(struct tu_device *device,
       &info->memory_infos[VK_RMV_MEMORY_LOCATION_DEVICE];
    if (physical_device->has_set_iova) {
       *device_local_memory_info = {
-         .size = physical_device->va_size,
-         .physical_base_address = physical_device->va_start,
+         .size = device->va_size,
+         .physical_base_address = device->va_start,
       };
    } else {
       *device_local_memory_info = {
