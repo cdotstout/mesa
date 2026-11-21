@@ -125,8 +125,12 @@ tu_linux_physical_device_try_create(struct vk_instance *vk_instance,
       result = tu_knl_drm_msm_load(instance, fd, version, &device);
 #endif
    } else if (strcmp(version->name, "virtio_gpu") == 0) {
+#ifdef TU_HAS_MAGMA
+      result = tu_knl_magma_load(instance, fd, version, &device);
+#endif
 #ifdef TU_HAS_VIRTIO
-      result = tu_knl_drm_virtio_load(instance, fd, version, &device);
+      if (result != VK_SUCCESS)
+         result = tu_knl_drm_virtio_load(instance, fd, version, &device);
 #endif
    } else if (TU_DEBUG(STARTUP)) {
       result = vk_startup_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
@@ -187,6 +191,10 @@ tu_linux_physical_device_try_create(struct vk_instance *vk_instance,
 
 out:
    if (result != VK_SUCCESS) {
+#ifdef TU_HAS_MAGMA
+      if (device)
+         tu_knl_magma_physical_device_finish(device);
+#endif
       if (master_fd != -1)
          close(master_fd);
       close(fd);

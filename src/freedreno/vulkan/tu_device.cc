@@ -193,6 +193,12 @@ is_kgsl(struct tu_instance *instance)
    return strcmp(instance->knl->name, "kgsl") == 0;
 }
 
+static bool
+is_magma(struct tu_instance *instance)
+{
+   return strcmp(instance->knl->name, "magma") == 0;
+}
+
 static uint32_t
 tu_subgroup_size(const struct tu_physical_device *device)
 {
@@ -373,7 +379,8 @@ get_device_extensions(const struct tu_physical_device *device,
       .EXT_nested_command_buffer = true,
       .EXT_non_seamless_cube_map = true,
       .EXT_physical_device_drm = DETECT_OS_LINUX &&
-                                 !is_kgsl(device->instance),
+                                 !is_kgsl(device->instance) &&
+                                 (device->has_local || device->has_master),
       .EXT_pipeline_creation_cache_control = true,
       .EXT_pipeline_creation_feedback = true,
 #ifdef TU_USE_WSI_PLATFORM
@@ -1944,6 +1951,10 @@ tu_physical_device_finish(struct tu_physical_device *device)
 
    tu_linux_physical_device_finish_fd(device);
 
+#ifdef TU_HAS_MAGMA
+   tu_knl_magma_physical_device_finish(device);
+#endif
+
    disk_cache_destroy(device->vk.disk_cache);
    vk_free(&device->instance->vk.alloc, const_cast<char *>(device->name));
 
@@ -2988,8 +2999,9 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
       tu_memory_trace_init(device);
 
 #ifdef HAVE_LIBDRM
-   /* kgsl is not a drm device: */
-   if (!is_kgsl(physical_device->instance) && (device->fd >= 0))
+   /* kgsl and magma are not direct drm devices: */
+   if (!is_kgsl(physical_device->instance) &&
+       !is_magma(physical_device->instance) && (device->fd >= 0))
       vk_device_set_drm_fd(&device->vk, device->fd);
 #endif
 
@@ -3230,7 +3242,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    device->perfcntrs = fd_perfcntr_state_alloc(
       &physical_device->dev_id,
-      is_kgsl(physical_device->instance) ? -1 : device->fd);
+      (is_kgsl(physical_device->instance) || is_magma(physical_device->instance)) ? -1 : device->fd);
    if (!device->perfcntrs) {
       result = vk_startup_errorf(device->instance, VK_ERROR_OUT_OF_HOST_MEMORY, "failed to allocate perfcounter state");
       goto fail_autotune;
