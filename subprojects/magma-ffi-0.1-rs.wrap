@@ -1,0 +1,7 @@
+[wrap-file]
+directory = magma-ffi-0.1.90
+source_url = https://static.crates.io/crates/magma-ffi/0.1.90/download
+source_filename = magma-ffi-0.1.90.tar.gz
+
+[provide]
+magma-ffi = dep_magma_ffi
