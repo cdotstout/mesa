@@ -214,6 +214,14 @@ option(
 )
 
 option(
+  'intel-kmds',
+  type : 'array',
+  value : ['i915', 'xe'],
+  choices : ['i915', 'xe', 'virtio-experimental', 'magma'],
+  description : 'List of kernel-mode drivers to enable for intel drivers',
+)
+
+option(
   'amd-options',
   type : 'array',
   value : ['use-llvm'],
@@ -927,6 +935,7 @@ option(
   'intel-virtio-experimental',
   type : 'boolean',
   value : false,
+  deprecated : 'intel-kmds',
   description : 'use experimental virtio backend for intel driver',
 )
 

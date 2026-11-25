@@ -27,8 +27,12 @@
 #include "util/u_debug.h"
 
 #include "common/intel_gem.h"
+#ifdef HAVE_INTEL_I915
 #include "i915/intel_device_info.h"
+#endif
+#ifdef HAVE_INTEL_XE
 #include "xe/intel_device_info.h"
+#endif
 #include "virtio/intel_virtio.h"
 
 #include "intel_device_info.h"
@@ -49,10 +53,14 @@ intel_get_kmd_type(int fd)
     * For virtio, version->name would be either "virtio_gpu" or "i915",
     * depending on whether vtest is used or not.
     */
+#ifdef HAVE_INTEL_I915
    if (strcmp(version->name, "i915") == 0 || is_intel_virtio_fd(fd))
       type = INTEL_KMD_TYPE_I915;
-   else if (strcmp(version->name, "xe") == 0)
+#endif
+#ifdef HAVE_INTEL_XE
+   if (type == INTEL_KMD_TYPE_INVALID && strcmp(version->name, "xe") == 0)
       type = INTEL_KMD_TYPE_XE;
+#endif
 
    drmFreeVersion(version);
 
@@ -138,9 +146,12 @@ intel_get_device_info_from_fd(int fd, struct intel_device_info *devinfo, int min
 
    bool ret;
    switch (devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       ret = intel_device_info_i915_get_info_from_fd(fd, devinfo);
       break;
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       ret = intel_device_info_xe_get_info_from_fd(fd, devinfo);
       if (devinfo->verx10 < 200) {
@@ -148,6 +159,7 @@ intel_get_device_info_from_fd(int fd, struct intel_device_info *devinfo, int min
             mesa_logw("Support for this platform is experimental with Xe KMD, bug reports may be ignored.");
       }
       break;
+#endif
    default:
       ret = false;
       UNREACHABLE("Missing");
@@ -174,12 +186,16 @@ intel_device_info_update_memory_info(struct intel_device_info *devinfo, int fd)
    bool ret;
 
    switch (devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       ret = intel_device_info_i915_query_regions(devinfo, fd, true);
       break;
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       ret = intel_device_info_xe_query_regions(fd, devinfo, true);
       break;
+#endif
    default:
       ret = false;
    }
@@ -194,10 +210,14 @@ intel_get_hwconfig_table(int fd, struct intel_device_info *devinfo,
                          int32_t *hwconfig_len)
 {
    switch (devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return intel_device_info_i915_query_hwconfig(fd, hwconfig_len);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return intel_device_info_xe_query_hwconfig(fd, hwconfig_len);
+#endif
    default:
       UNREACHABLE("unknown kmd type");
       return NULL;

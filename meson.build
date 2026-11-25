@@ -350,9 +350,19 @@ if host_machine.cpu_family() == 'x86' and with_glx_read_only_text
     pre_args += ['-DGLX_X86_READONLY_TEXT']
 endif
 
-with_intel_virtio = get_option('intel-virtio-experimental')
+intel_kmds = get_option('intel-kmds')
+with_intel_virtio = (host_machine.system() == 'linux' and intel_kmds.contains('virtio-experimental')) or get_option('intel-virtio-experimental')
+with_intel_i915 = host_machine.system() == 'linux' and (intel_kmds.contains('i915') or with_intel_virtio)
+with_intel_xe = host_machine.system() == 'linux' and intel_kmds.contains('xe')
+with_intel_magma = with_intel_vk and intel_kmds.contains('magma')
 if with_intel_virtio
   pre_args += '-DHAVE_INTEL_VIRTIO'
+endif
+if with_intel_i915
+  pre_args += '-DHAVE_INTEL_I915'
+endif
+if with_intel_xe
+  pre_args += '-DHAVE_INTEL_XE'
 endif
 
 with_vdrm = [
@@ -936,10 +946,15 @@ if with_gallium_rusticl
   endif
 endif
 
+with_magma = [
+  with_intel_magma,
+].contains(true)
+pre_args += '-DHAVE_MAGMA=@0@'.format(with_intel_magma.to_int())
 with_virtgpu_kumquat = get_option('virtgpu_kumquat') and with_gfxstream_vk
 
 with_any_rust = [
   with_gallium_rusticl,
+  with_magma,
   with_nouveau_vk,
   with_panfrost_rust,
   with_tools.contains('etnaviv'),

@@ -15,6 +15,18 @@ else
   endif
 endif
 
+if host_machine.system() == 'linux'
+  if (with_gallium_crocus or with_intel_hasvk) and not with_intel_i915
+    error('Crocus and Hasvk require intel-kmds to include i915.')
+  endif
+  if with_gallium_iris and not (with_intel_i915 and with_intel_xe)
+    error('Iris requires intel-kmds to include i915 and xe.')
+  endif
+  if with_intel_tools and not (with_intel_i915 and with_intel_xe)
+    error('Intel tools require intel-kmds to include i915 and xe.')
+  endif
+endif
+
 subdir('mda')
 subdir('genxml')
 subdir('dev')

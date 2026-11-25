@@ -27,17 +27,25 @@
 
 #include "intel_common.h"
 #include "intel_engine.h"
+#ifdef HAVE_INTEL_I915
 #include "i915/intel_engine.h"
+#endif
+#ifdef HAVE_INTEL_XE
 #include "xe/intel_engine.h"
+#endif
 
 struct intel_query_engine_info *
 intel_engine_get_info(int fd, enum intel_kmd_type type)
 {
    switch (type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_engine_get_info(fd);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_engine_get_info(fd);
+#endif
    default:
       UNREACHABLE("Missing");
       return NULL;
@@ -48,10 +56,14 @@ static bool
 is_guc_semaphore_functional(int fd, const struct intel_device_info *info)
 {
    switch (info->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_engines_is_guc_semaphore_functional(fd, info);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_engines_is_guc_semaphore_functional(fd, info);
+#endif
    default:
       UNREACHABLE("Missing");
       return false;

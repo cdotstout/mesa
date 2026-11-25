@@ -32,7 +32,9 @@
 
 #include "anv_private.h"
 #include "common/intel_gem.h"
+#ifdef HAVE_INTEL_XE
 #include "common/xe/intel_gem.h"
+#endif
 #include "dev/intel_wa.h"
 #include "dev/virtio/intel_virtio.h"
 #include "perf/intel_perf.h"
@@ -227,9 +229,13 @@ anv_linux_physical_device_init_fd(struct anv_physical_device *device,
    device->has_reg_timestamp = fd >= 0 &&
       intel_gem_read_render_timestamp(fd, device->info.kmd_type, &u64_ignore);
 
+#ifdef HAVE_INTEL_XE
    device->can_get_vm_faults =
       !device->has_scratch_page && fd >= 0 &&
       xe_gem_supports_get_vm_faults(device->local_fd);
+#else
+   device->can_get_vm_faults = false;
+#endif
 
    int master_fd = -1;
    if (primary_path && device->instance->vk.enabled_extensions.KHR_display) {

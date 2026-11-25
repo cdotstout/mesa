@@ -238,7 +238,7 @@ libanv_files = files(
   'bvh/anv_bvh_defines.h',
 )
 
-if host_machine.system() == 'linux'
+if with_intel_i915
   libanv_files += files(
     'i915/anv_batch_chain.c',
     'i915/anv_batch_chain.h',
@@ -247,6 +247,11 @@ if host_machine.system() == 'linux'
     'i915/anv_kmd_backend.c',
     'i915/anv_queue.c',
     'i915/anv_queue.h',
+  )
+endif
+
+if with_intel_xe
+  libanv_files += files(
     'xe/anv_batch_chain.c',
     'xe/anv_batch_chain.h',
     'xe/anv_kmd_backend.c',
@@ -254,6 +259,11 @@ if host_machine.system() == 'linux'
     'xe/anv_device.h',
     'xe/anv_queue.c',
     'xe/anv_queue.h',
+  )
+endif
+
+if host_machine.system() == 'linux'
+  libanv_files += files(
     'anv_linux.c',
   )
   anv_gem_files = files('anv_gem.c')

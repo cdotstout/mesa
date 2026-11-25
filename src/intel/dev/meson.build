@@ -13,12 +13,22 @@ files_libintel_dev = files(
   'intel_kmd.h',
 )
 
-if host_machine.system() == 'linux'
+if with_intel_i915
   files_libintel_dev += files(
     'i915/intel_device_info.c',
     'i915/intel_device_info.h',
+  )
+endif
+
+if with_intel_xe
+  files_libintel_dev += files(
     'xe/intel_device_info.c',
     'xe/intel_device_info.h',
+  )
+endif
+
+if host_machine.system() == 'linux'
+  files_libintel_dev += files(
     'intel_kmd.c',
   )
 endif

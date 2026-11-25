@@ -26,13 +26,17 @@
 
 #include "dev/intel_debug.h"
 #include "dev/intel_device_info.h"
+#ifdef HAVE_INTEL_I915
 #include "perf/i915/intel_perf.h"
+#endif
 #include "perf/intel_perf.h"
 #include "perf/intel_perf_mdapi.h"
 #include "perf/intel_perf_metrics.h"
 #include "perf/intel_perf_private.h"
 #include "perf/intel_perf_regs.h"
+#ifdef HAVE_INTEL_XE
 #include "perf/xe/intel_perf.h"
+#endif
 #include "util/bitscan.h"
 #include "util/log.h"
 #include "util/macros.h"
@@ -251,10 +255,14 @@ static bool
 kernel_has_dynamic_config_support(struct intel_perf_config *perf, int fd)
 {
    switch (perf->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_has_dynamic_config_support(perf, fd);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return true;
+#endif
    default:
       UNREACHABLE("missing");
       return false;
@@ -281,10 +289,14 @@ kmd_add_config(struct intel_perf_config *perf, int fd,
                const char *guid)
 {
    switch (perf->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_add_config(perf, fd, config, guid);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_add_config(perf, fd, config, guid);
+#endif
    default:
       UNREACHABLE("missing");
       return 0;
@@ -717,12 +729,16 @@ oa_metrics_available(struct intel_perf_config *perf, int fd,
       0xffffffffffffffffull >> (32 + perf->oa_timestamp_shift);
 
    switch (devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       oa_metrics_available = i915_oa_metrics_available(perf, fd, use_register_snapshots);
       break;
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       oa_metrics_available = xe_oa_metrics_available(perf, fd, use_register_snapshots);
       break;
+#endif
    default:
       UNREACHABLE("missing");
       break;
@@ -844,12 +860,16 @@ intel_perf_remove_configuration(struct intel_perf_config *perf_cfg, int fd,
                                 uint64_t config_id)
 {
    switch (perf_cfg->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       i915_remove_config(perf_cfg, fd, config_id);
       break;
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       xe_remove_config(perf_cfg, fd, config_id);
       break;
+#endif
    default:
       UNREACHABLE("missing");
    }
@@ -1031,10 +1051,14 @@ uint64_t
 intel_perf_get_oa_format(struct intel_perf_config *perf_cfg)
 {
    switch (perf_cfg->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_perf_get_oa_format(perf_cfg);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_perf_get_oa_format(perf_cfg);
+#endif
    default:
       UNREACHABLE("missing");
       return 0;
@@ -1047,17 +1071,23 @@ intel_perf_stream_open(struct intel_perf_config *perf_config, int drm_fd,
                        uint64_t period_exponent, bool hold_preemption,
                        bool enable, struct intel_bind_timeline *timeline)
 {
+#if defined(HAVE_INTEL_I915) || defined(HAVE_INTEL_XE)
    uint64_t report_format = intel_perf_get_oa_format(perf_config);
+#endif
 
    switch (perf_config->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_perf_stream_open(perf_config, drm_fd, ctx_id, metrics_set_id,
                                    report_format, period_exponent,
                                    hold_preemption, enable);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_perf_stream_open(perf_config, drm_fd, ctx_id, metrics_set_id,
                                  report_format, period_exponent,
                                  hold_preemption, enable, timeline);
+#endif
    default:
          UNREACHABLE("missing");
          return 0;
@@ -1078,10 +1108,14 @@ intel_perf_stream_read_samples(struct intel_perf_config *perf_config,
                                size_t buffer_len)
 {
    switch (perf_config->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_perf_stream_read_samples(perf_config, perf_stream_fd, buffer, buffer_len);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_perf_stream_read_samples(perf_config, perf_stream_fd, buffer, buffer_len);
+#endif
    default:
          UNREACHABLE("missing");
          return -1;
@@ -1093,10 +1127,14 @@ intel_perf_stream_set_state(struct intel_perf_config *perf_config,
                             int perf_stream_fd, bool enable)
 {
    switch (perf_config->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_perf_stream_set_state(perf_stream_fd, enable);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_perf_stream_set_state(perf_stream_fd, enable);
+#endif
    default:
          UNREACHABLE("missing");
          return -1;
@@ -1108,8 +1146,10 @@ intel_perf_stream_map_oa_buffer(struct intel_perf_config *perf_config,
                                 int perf_stream_fd, uint64_t *size)
 {
    switch (perf_config->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_perf_stream_map_oa_buffer(perf_stream_fd, size);
+#endif
    default:
       /* i915 has no uapi to map the OA buffer. */
       return NULL;
@@ -1131,12 +1171,16 @@ intel_perf_stream_set_metrics_id(struct intel_perf_config *perf_config,
                                  struct intel_bind_timeline *timeline)
 {
    switch (perf_config->devinfo->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_perf_stream_set_metrics_id(perf_stream_fd, metrics_set_id);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_perf_stream_set_metrics_id(perf_stream_fd, drm_fd,
                                            exec_queue, metrics_set_id,
                                            timeline);
+#endif
    default:
          UNREACHABLE("missing");
          return -1;
@@ -1147,10 +1191,12 @@ int
 intel_perf_eustall_stream_open(struct intel_device_info *devinfo, int drm_fd,
                                uint32_t sample_rate, uint32_t min_event_count)
 {
+#ifdef HAVE_INTEL_XE
    if (devinfo->ver >= 20 &&
        devinfo->kmd_type == INTEL_KMD_TYPE_XE)
       return xe_perf_eustall_stream_open(drm_fd, sample_rate,
                                          min_event_count);
+#endif
    return -1;
 }
 
@@ -1158,9 +1204,11 @@ int
 intel_perf_eustall_stream_set_state(struct intel_device_info *devinfo,
                                     int perf_stream_fd, bool enable)
 {
+#ifdef HAVE_INTEL_XE
    if (devinfo->ver >= 20 &&
        devinfo->kmd_type == INTEL_KMD_TYPE_XE)
       return xe_perf_stream_set_state(perf_stream_fd, enable);
+#endif
    return -1;
 }
 
@@ -1168,9 +1216,11 @@ int
 intel_perf_eustall_stream_record_size(struct intel_device_info *devinfo,
                                       int drm_fd)
 {
+#ifdef HAVE_INTEL_XE
    if (devinfo->ver >= 20 &&
        devinfo->kmd_type == INTEL_KMD_TYPE_XE)
       return xe_perf_eustall_stream_record_size(drm_fd);
+#endif
    return -1;
 }
 
@@ -1178,9 +1228,11 @@ int
 intel_perf_eustall_stream_sample_rate(struct intel_device_info *devinfo,
                                       int drm_fd)
 {
+#ifdef HAVE_INTEL_XE
    if (devinfo->ver >= 20 &&
        devinfo->kmd_type == INTEL_KMD_TYPE_XE)
       return xe_perf_eustall_stream_sample_rate(drm_fd);
+#endif
    return -1;
 }
 
@@ -1189,10 +1241,12 @@ intel_perf_eustall_stream_read_samples(struct intel_device_info *devinfo,
                                        int perf_stream_fd, uint8_t *buffer,
                                        size_t buffer_len, bool *overflow)
 {
+#ifdef HAVE_INTEL_XE
    if (devinfo->ver >= 20 &&
        devinfo->kmd_type == INTEL_KMD_TYPE_XE)
       return xe_perf_eustall_stream_read_samples(perf_stream_fd, buffer,
                                                  buffer_len, overflow);
+#endif
    return -1;
 }
 
@@ -1202,5 +1256,7 @@ intel_perf_eustall_accumulate_results(struct intel_perf_query_eustall_result *re
                                       size_t record_size,
                                       int ver)
 {
+#ifdef HAVE_INTEL_XE
    return xe_perf_eustall_accumulate_results(result, start, end, record_size, ver);
+#endif
 }
