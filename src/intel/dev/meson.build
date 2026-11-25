@@ -4,10 +4,6 @@
 # TODO: android?
 
 files_libintel_dev = files(
-  'i915/intel_device_info.c',
-  'i915/intel_device_info.h',
-  'xe/intel_device_info.c',
-  'xe/intel_device_info.h',
   'intel_debug.c',
   'intel_debug.h',
   'intel_device_info.c',
@@ -17,6 +13,20 @@ files_libintel_dev = files(
   'intel_kmd.c',
   'intel_kmd.h',
 )
+
+if with_intel_i915
+  files_libintel_dev += files(
+    'i915/intel_device_info.c',
+    'i915/intel_device_info.h',
+  )
+endif
+
+if with_intel_xe
+  files_libintel_dev += files(
+    'xe/intel_device_info.c',
+    'xe/intel_device_info.h',
+  )
+endif
 
 inc_intel_dev_virtio = []
 link_intel_dev_virtio = []

@@ -360,9 +360,18 @@ if host_machine.cpu_family() == 'x86' and with_glx_read_only_text
     pre_args += ['-DGLX_X86_READONLY_TEXT']
 endif
 
-with_intel_virtio = get_option('intel-virtio-experimental')
+intel_kmds = get_option('intel-kmds')
+with_intel_virtio = (host_machine.system() == 'linux' and intel_kmds.contains('virtio-experimental')) or get_option('intel-virtio-experimental')
+with_intel_i915 = host_machine.system() == 'linux' and (intel_kmds.contains('i915') or with_intel_virtio)
+with_intel_xe = host_machine.system() == 'linux' and intel_kmds.contains('xe')
 if with_intel_virtio
   pre_args += '-DHAVE_INTEL_VIRTIO'
+endif
+if with_intel_i915
+  pre_args += '-DHAVE_INTEL_I915'
+endif
+if with_intel_xe
+  pre_args += '-DHAVE_INTEL_XE'
 endif
 
 with_vdrm = [

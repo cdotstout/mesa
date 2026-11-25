@@ -22,9 +22,13 @@
 
 #include "intel_gem.h"
 
+#ifdef HAVE_INTEL_I915
 #include "i915/intel_engine.h"
 #include "i915/intel_gem.h"
+#endif
+#ifdef HAVE_INTEL_XE
 #include "xe/intel_gem.h"
+#endif
 
 #include "util/os_time.h"
 
@@ -64,13 +68,21 @@ intel_gem_supports_syncobj_wait(int fd)
 bool
 intel_gem_create_context(int fd, uint32_t *context_id)
 {
+#ifdef HAVE_INTEL_I915
    return i915_gem_create_context(fd, context_id);
+#else
+   return false;
+#endif
 }
 
 bool
 intel_gem_destroy_context(int fd, uint32_t context_id)
 {
+#ifdef HAVE_INTEL_I915
    return i915_gem_destroy_context(fd, context_id);
+#else
+   return false;
+#endif
 }
 
 bool
@@ -81,22 +93,34 @@ intel_gem_create_context_engines(int fd,
                                  uint32_t vm_id,
                                  uint32_t *context_id)
 {
+#ifdef HAVE_INTEL_I915
    return i915_gem_create_context_engines(fd, flags, info, num_engines,
                                           engine_classes, vm_id, context_id);
+#else
+   return false;
+#endif
 }
 
 bool
 intel_gem_set_context_param(int fd, uint32_t context, uint32_t param,
                             uint64_t value)
 {
+#ifdef HAVE_INTEL_I915
    return i915_gem_set_context_param(fd, context, param, value);
+#else
+   return false;
+#endif
 }
 
 bool
 intel_gem_get_context_param(int fd, uint32_t context, uint32_t param,
                             uint64_t *value)
 {
+#ifdef HAVE_INTEL_I915
    return i915_gem_get_context_param(fd, context, param, value);
+#else
+   return false;
+#endif
 }
 
 bool
@@ -105,10 +129,14 @@ intel_gem_read_render_timestamp(int fd,
                                 uint64_t *value)
 {
    switch (kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_gem_read_render_timestamp(fd, value);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_gem_read_render_timestamp(fd, value);
+#endif
    default:
       UNREACHABLE("Missing");
       return false;
@@ -126,8 +154,11 @@ intel_gem_read_correlate_cpu_gpu_timestamp(int fd,
                                            uint64_t *cpu_delta)
 {
    switch (kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return false;
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_gem_read_correlate_cpu_gpu_timestamp(fd, engine_class,
                                                      engine_instance,
@@ -135,6 +166,7 @@ intel_gem_read_correlate_cpu_gpu_timestamp(int fd,
                                                      cpu_timestamp,
                                                      gpu_timestamp,
                                                      cpu_delta);
+#endif
    default:
       UNREACHABLE("Missing");
       return false;
@@ -145,17 +177,25 @@ bool
 intel_gem_create_context_ext(int fd, enum intel_gem_create_context_flags flags,
                              uint32_t *ctx_id)
 {
+#ifdef HAVE_INTEL_I915
    return i915_gem_create_context_ext(fd, flags, ctx_id);
+#else
+   return false;
+#endif
 }
 
 bool
 intel_gem_supports_protected_context(int fd, enum intel_kmd_type kmd_type)
 {
    switch (kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_gem_supports_protected_context(fd);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_gem_supports_protected_exec_queue(fd);
+#endif
    default:
       UNREACHABLE("Missing");
       return false;
@@ -166,10 +206,14 @@ bool
 intel_gem_supports_huc(int fd, enum intel_kmd_type kmd_type)
 {
    switch (kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_gem_supports_huc(fd);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_gem_supports_huc(fd);
+#endif
    default:
       UNREACHABLE("Missing");
       return false;
@@ -199,17 +243,25 @@ intel_gem_wait_on_get_param(int fd, uint32_t param, int target_val,
 bool
 intel_gem_get_param(int fd, uint32_t param, int *value)
 {
+#ifdef HAVE_INTEL_I915
    return i915_gem_get_param(fd, param, value);
+#else
+   return false;
+#endif
 }
 
 bool
 intel_gem_can_render_on_fd(int fd, enum intel_kmd_type kmd_type)
 {
    switch (kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_gem_can_render_on_fd(fd);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_gem_can_render_on_fd(fd);
+#endif
    default:
       UNREACHABLE("Missing");
       return false;

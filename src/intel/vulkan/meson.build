@@ -167,25 +167,11 @@ foreach _gfx_ver : ['90', '110', '120', '125', '200', '300', '350']
 endforeach
 
 libanv_files = files(
-  'i915/anv_batch_chain.c',
-  'i915/anv_batch_chain.h',
-  'i915/anv_device.c',
-  'i915/anv_device.h',
-  'i915/anv_kmd_backend.c',
-  'i915/anv_queue.c',
-  'i915/anv_queue.h',
   'layers/anv_android_layer.c',
   'layers/anv_doom64.c',
   'layers/anv_furmark.c',
   'layers/anv_hitman3.c',
   'layers/anv_rmv_layer.c',
-  'xe/anv_batch_chain.c',
-  'xe/anv_batch_chain.h',
-  'xe/anv_kmd_backend.c',
-  'xe/anv_device.c',
-  'xe/anv_device.h',
-  'xe/anv_queue.c',
-  'xe/anv_queue.h',
   'anv_allocator.c',
   'anv_android.h',
   'anv_astc_emu.c',
@@ -251,6 +237,30 @@ libanv_files = files(
   'anv_wsi.c',
   'bvh/anv_bvh_defines.h',
 )
+
+if with_intel_i915
+  libanv_files += files(
+    'i915/anv_batch_chain.c',
+    'i915/anv_batch_chain.h',
+    'i915/anv_device.c',
+    'i915/anv_device.h',
+    'i915/anv_kmd_backend.c',
+    'i915/anv_queue.c',
+    'i915/anv_queue.h',
+  )
+endif
+
+if with_intel_xe
+  libanv_files += files(
+    'xe/anv_batch_chain.c',
+    'xe/anv_batch_chain.h',
+    'xe/anv_kmd_backend.c',
+    'xe/anv_device.c',
+    'xe/anv_device.h',
+    'xe/anv_queue.c',
+    'xe/anv_queue.h',
+  )
+endif
 
 anv_deps = [
   dep_libdrm,
