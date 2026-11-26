@@ -341,10 +341,32 @@ anv_magma_physical_device_get_parameters(struct anv_physical_device *device)
                           "No compatible Intel Magma physical device found");
    }
 
+   bool has_sparse_queue = false;
+   bool has_protected_queue = false;
+   struct magma_physical_device_info qinfo = {
+      .header = {
+         .s_type = MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_INFO,
+         .size = sizeof(qinfo),
+         .p_next = NULL,
+      },
+   };
+   if (magma_physical_device_query(device->magma_physical_device, &qinfo) == MAGMA_STATUS_SUCCESS &&
+       qinfo.queue_family_count > 0) {
+      for (uint32_t i = 0; i < qinfo.queue_family_count; i++) {
+         if (qinfo.queue_families[i].queue_flags & MAGMA_QUEUE_FLAGS_SPARSE_BINDING)
+            has_sparse_queue = true;
+         if (qinfo.queue_families[i].queue_flags & MAGMA_QUEUE_FLAGS_PROTECTED)
+            has_protected_queue = true;
+      }
+   } else {
+      has_sparse_queue = true;
+      has_protected_queue = (device->info.ver >= 12);
+   }
+
    device->has_vm_control = true;
    device->max_context_priority = VK_QUEUE_GLOBAL_PRIORITY_MEDIUM;
-   device->has_protected_contexts = (device->info.ver >= 12);
-   device->sparse_type = ANV_SPARSE_TYPE_VM_BIND;
+   device->has_protected_contexts = has_protected_queue && (device->info.ver >= 12);
+   device->sparse_type = has_sparse_queue ? ANV_SPARSE_TYPE_VM_BIND : ANV_SPARSE_TYPE_NOT_SUPPORTED;
 
    return VK_SUCCESS;
 }

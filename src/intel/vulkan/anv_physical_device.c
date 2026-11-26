@@ -3071,15 +3071,18 @@ anv_physical_device_create(struct anv_instance *instance,
    device->uses_relocs = device->info.kmd_type != INTEL_KMD_TYPE_XE &&
                          device->info.kmd_type != INTEL_KMD_TYPE_MAGMA;
 
-   /* While xe.ko can use both vm_bind and TR-TT, i915.ko only has TR-TT. */
-   if (!ANV_DEBUG(NO_SPARSE)) {
-      if (device->info.kmd_type == INTEL_KMD_TYPE_XE ||
-          device->info.kmd_type == INTEL_KMD_TYPE_MAGMA) {
-         if (device->info.kmd_type == INTEL_KMD_TYPE_XE && ANV_DEBUG(SPARSE_TRTT))
+   /* While xe.ko can use both vm_bind and TR-TT, i915.ko only has TR-TT.
+    * For magma, sparse_type is determined from backend queue capabilities in
+    * anv_magma_physical_device_get_parameters(). */
+   if (ANV_DEBUG(NO_SPARSE)) {
+      device->sparse_type = ANV_SPARSE_TYPE_NOT_SUPPORTED;
+   } else {
+      if (device->info.kmd_type == INTEL_KMD_TYPE_XE) {
+         if (ANV_DEBUG(SPARSE_TRTT))
             device->sparse_type = ANV_SPARSE_TYPE_TRTT;
          else
             device->sparse_type = ANV_SPARSE_TYPE_VM_BIND;
-      } else {
+      } else if (device->info.kmd_type != INTEL_KMD_TYPE_MAGMA) {
          if (device->info.ver >= 12)
             device->sparse_type = ANV_SPARSE_TYPE_TRTT;
       }
