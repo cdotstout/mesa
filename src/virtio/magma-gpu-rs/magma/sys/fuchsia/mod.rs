@@ -143,6 +143,16 @@ extern "C" {
         out0: *mut zx_handle_t,
         out1: *mut zx_handle_t,
     ) -> zx_status_t;
+    fn zx_channel_read(
+        handle: zx_handle_t,
+        options: u32,
+        bytes: *mut c_void,
+        handles: *mut zx_handle_t,
+        num_bytes: u32,
+        num_handles: u32,
+        actual_bytes: *mut u32,
+        actual_handles: *mut u32,
+    ) -> zx_status_t;
     fn zx_handle_close(handle: zx_handle_t) -> zx_status_t;
     fn zx_event_create(options: u32, out: *mut zx_handle_t) -> zx_status_t;
     fn zx_object_signal(
@@ -398,6 +408,41 @@ impl PrimaryConnection {
 
     pub fn primary_raw(&self) -> zx_handle_t {
         self.primary_channel.raw()
+    }
+
+    pub fn log_peer_closed(&self) {
+        let mut buf = [0u8; 64];
+        let mut actual_bytes: u32 = 0;
+        let mut actual_handles: u32 = 0;
+        let mut epitaph: Option<zx_status_t> = None;
+        loop {
+            let status = unsafe {
+                zx_channel_read(
+                    self.primary_channel.raw(),
+                    0,
+                    buf.as_mut_ptr() as *mut c_void,
+                    std::ptr::null_mut(),
+                    buf.len() as u32,
+                    0,
+                    &mut actual_bytes,
+                    &mut actual_handles,
+                )
+            };
+            if status != ZX_OK {
+                break;
+            }
+            // FIDL epitaph: 16-byte header (ordinal = 0xffffffff_ffffffff at bytes 8..16) + i32 error at 16..20.
+            if actual_bytes >= 20 {
+                let ordinal = u64::from_le_bytes(buf[8..16].try_into().unwrap_or([0; 8]));
+                if ordinal == u64::MAX {
+                    epitaph = Some(i32::from_le_bytes(buf[16..20].try_into().unwrap_or([0; 4])));
+                }
+            }
+        }
+        eprintln!(
+            "FuchsiaPrimaryConnection: PEER_CLOSED (epitaph={:?})",
+            epitaph
+        );
     }
 
     fn should_wait(
@@ -1135,11 +1180,30 @@ impl GenericSemaphore for FuchsiaSemaphore {
     fn wait(&self, abs_timeout_ns: u64) -> Result<()> {
         let ev = self.current_event()?;
         let deadline = abs_timeout_ns.min(i64::MAX as u64) as zx_time_t;
-        let mut observed: zx_signals_t = 0;
+        let mut wait_items = [
+            ZxWaitItem {
+                handle: ev.event.raw(),
+                waitfor: ZX_EVENT_SIGNALED,
+                pending: 0,
+            },
+            ZxWaitItem {
+                handle: self.connection.primary_raw(),
+                waitfor: ZX_CHANNEL_PEER_CLOSED,
+                pending: 0,
+            },
+        ];
         let status = unsafe {
-            zx_object_wait_one(ev.event.raw(), ZX_EVENT_SIGNALED, deadline, &mut observed)
+            zx_object_wait_many(wait_items.as_mut_ptr(), wait_items.len(), deadline)
         };
-        zx_status_to_result(status)
+        zx_status_to_result(status)?;
+        if (wait_items[0].pending & ZX_EVENT_SIGNALED) != 0 {
+            return Ok(());
+        }
+        if (wait_items[1].pending & ZX_CHANNEL_PEER_CLOSED) != 0 {
+            self.connection.log_peer_closed();
+            return Err(Error::ContextKilled);
+        }
+        Err(Error::InternalError)
     }
 
     fn signal(&self) -> Result<()> {
@@ -1586,7 +1650,7 @@ pub fn poll(items: &mut [MagmaPollItem], abs_timeout_ns: u64) -> Result<()> {
                 if handle == ZX_HANDLE_INVALID {
                     return Err(Error::InvalidArgs);
                 }
-                let mut waitfor = 0u32;
+                let mut waitfor = ZX_CHANNEL_PEER_CLOSED;
                 if item.condition.contains(MagmaPollCondition::Readable) {
                     waitfor |= ZX_CHANNEL_READABLE;
                 }
@@ -1614,6 +1678,8 @@ pub fn poll(items: &mut [MagmaPollItem], abs_timeout_ns: u64) -> Result<()> {
             MagmaPollType::Handle => {
                 if (wait_item.pending & ZX_CHANNEL_READABLE) != 0 {
                     item.result |= MagmaPollCondition::Readable;
+                } else if (wait_item.pending & ZX_CHANNEL_PEER_CLOSED) != 0 {
+                    return Err(Error::ContextKilled);
                 }
             }
         }
