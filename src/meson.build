@@ -93,12 +93,16 @@ if with_gallium_etnaviv
   subdir('etnaviv')
 endif
 idep_magma_ffi = null_dep
+idep_vk_magma_sync = null_dep
 if with_magma
   idep_magma_ffi = dependency('magma-ffi',
     version : '>= 0.1.90',
     fallback : ['magma-ffi-0.1-rs', 'dep_magma_ffi'],
     required : true,
   )
+  if with_any_vk
+    subdir('virtio/magma-gpu-rs/vulkan')
+  endif
 endif
 if with_gallium_freedreno or with_freedreno_vk or with_tools.contains('freedreno')
   subdir('freedreno')
