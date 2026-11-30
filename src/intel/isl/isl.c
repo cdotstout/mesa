@@ -28,6 +28,7 @@
 
 #include "dev/intel_debug.h"
 #include "genxml/genX_bits.h"
+#include "util/detect_os.h"
 #include "util/log.h"
 #include "util/u_math.h"
 
@@ -4204,6 +4205,16 @@ _isl_surf_info_supports_ccs(const struct isl_device *dev,
 
    if (INTEL_DEBUG(DEBUG_NO_CCS))
       return false;
+
+#if DETECT_OS_FUCHSIA
+   /* Disable Gen12 CCS compression on Fuchsia: msd-intel-gen does not yet
+    * implement Gen12 context workarounds or full CCS/AUX-TT flush sequences
+    * (https://fxbug.dev/42060584), causing render corruption on Tiger Lake
+    * when GPU VAs are reused across CCS-compressed attachments.
+    */
+   if (dev->info->ver == 12)
+      return false;
+#endif
 
    return true;
 }
