@@ -24,6 +24,8 @@
 #define VK_MEMORY_H
 
 #include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
 #include <vulkan/vulkan_core.h>
 
 #include "util/list.h"
@@ -45,6 +47,16 @@ struct vk_memory_budget {
 
 /* Returns NULL on allocation failure. */
 struct vk_memory_budget *vk_memory_budget_acquire(uint64_t key);
+
+/* Fold a 16-byte deviceUUID into a 64-bit key for vk_memory_budget_acquire(). */
+static inline uint64_t
+vk_memory_budget_key_from_uuid(const uint8_t uuid[VK_UUID_SIZE])
+{
+   uint64_t lo, hi;
+   memcpy(&lo, uuid, sizeof(lo));
+   memcpy(&hi, uuid + sizeof(lo), sizeof(hi));
+   return lo ^ (hi * 3ULL);
+}
 
 void vk_memory_budget_release(struct vk_memory_budget *budget);
 
