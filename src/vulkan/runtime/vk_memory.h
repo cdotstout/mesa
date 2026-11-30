@@ -24,6 +24,8 @@
 #define VK_MEMORY_H
 
 #include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
 #include <vulkan/vulkan_core.h>
 
 #include "util/list.h"
@@ -45,6 +47,24 @@ struct vk_memory_budget {
 
 /* Returns NULL on allocation failure. */
 struct vk_memory_budget *vk_memory_budget_acquire(uint64_t key);
+
+/* Fold a 16-byte Vulkan deviceUUID into a 64-bit process-local key for
+ * vk_memory_budget_acquire().
+ *
+ * Notes:
+ * - Compresses 128 bits into 64 bits, so distinct UUIDs can theoretically
+ *   collide. Multiplying the upper 64 bits by an odd constant (3) is
+ *   invertible mod 2^64, so UUIDs differing only in the lower 64 bits or
+ *   only in the upper 64 bits (e.g. Intel PCI bus/dev/func) cannot collide.
+ */
+static inline uint64_t
+vk_memory_budget_key_from_uuid(const uint8_t uuid[VK_UUID_SIZE])
+{
+   uint64_t lo, hi;
+   memcpy(&lo, uuid, sizeof(lo));
+   memcpy(&hi, uuid + sizeof(lo), sizeof(hi));
+   return lo ^ (hi * 3ULL);
+}
 
 void vk_memory_budget_release(struct vk_memory_budget *budget);
 
