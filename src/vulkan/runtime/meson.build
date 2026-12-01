@@ -67,6 +67,11 @@ if with_platform_android
   vulkan_lite_runtime_deps += [dep_android, idep_u_gralloc]
 endif
 
+if host_machine.system() == 'fuchsia' and with_magma
+  vulkan_lite_runtime_files += files('vk_icd_fuchsia.c', 'vk_icd_fuchsia.h')
+  vulkan_lite_runtime_deps += dependency('zircon')
+endif
+
 vk_common_entrypoints = custom_target(
   'vk_common_entrypoints',
   input : [vk_entrypoints_gen, vk_api_xml],

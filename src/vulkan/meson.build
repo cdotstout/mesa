@@ -12,6 +12,12 @@ if with_platform_android
     vulkan_icd_link_args += ['-Wl,--version-script', join_paths(meson.current_source_dir(), 'vulkan-android.sym')]
     vulkan_icd_link_depends += files('vulkan-android.sym')
   endif
+elif host_machine.system() == 'fuchsia'
+  vulkan_icd_symbols = files('vulkan-icd-symbols.txt')
+  if with_ld_version_script
+    vulkan_icd_link_args += ['-Wl,--version-script', join_paths(meson.current_source_dir(), 'vulkan-fuchsia.sym')]
+    vulkan_icd_link_depends += files('vulkan-fuchsia.sym')
+  endif
 else
   vulkan_icd_symbols = files('vulkan-icd-symbols.txt')
   if with_ld_version_script
