@@ -3026,18 +3026,8 @@ anv_physical_device_create(struct anv_instance *instance,
 
    device->uses_relocs = device->info.kmd_type != INTEL_KMD_TYPE_XE;
 
-   /* While xe.ko can use both vm_bind and TR-TT, i915.ko only has TR-TT. */
-   if (!ANV_DEBUG(NO_SPARSE)) {
-      if (device->info.kmd_type == INTEL_KMD_TYPE_XE) {
-         if (ANV_DEBUG(SPARSE_TRTT))
-            device->sparse_type = ANV_SPARSE_TYPE_TRTT;
-         else
-            device->sparse_type = ANV_SPARSE_TYPE_VM_BIND;
-      } else {
-         if (device->info.ver >= 12)
-            device->sparse_type = ANV_SPARSE_TYPE_TRTT;
-      }
-   }
+   if (ANV_DEBUG(NO_SPARSE))
+      device->sparse_type = ANV_SPARSE_TYPE_NOT_SUPPORTED;
    if (device->sparse_type == ANV_SPARSE_TYPE_NOT_SUPPORTED) {
       if (device->drirc.features.fake_sparse)
          device->sparse_type = ANV_SPARSE_TYPE_FAKE;

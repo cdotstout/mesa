@@ -105,6 +105,10 @@ anv_xe_physical_device_get_parameters(struct anv_physical_device *device)
    device->max_context_priority =
          drm_sched_priority_to_vk_priority(config->info[DRM_XE_QUERY_CONFIG_MAX_EXEC_QUEUE_PRIORITY]);
 
+   /* While xe.ko can use both vm_bind and TR-TT, i915.ko only has TR-TT. */
+   device->sparse_type = ANV_DEBUG(SPARSE_TRTT) ?
+      ANV_SPARSE_TYPE_TRTT : ANV_SPARSE_TYPE_VM_BIND;
+
    free(config);
    return VK_SUCCESS;
 }
