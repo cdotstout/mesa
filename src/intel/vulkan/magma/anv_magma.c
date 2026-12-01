@@ -51,16 +51,15 @@ anv_magma_register_buffer(struct anv_device *device, magma_buffer_t buf)
       uint32_t new_cap = MAX2(device->magma->buffers_capacity * 2, 64);
       while (new_cap <= id)
          new_cap *= 2;
-      device->magma->buffers = vk_realloc(&device->vk.alloc,
-                                          device->magma->buffers,
-                                          sizeof(struct anv_magma_buffer) * new_cap,
-                                          8, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
-      if (!device->magma->buffers) {
+      struct anv_magma_buffer *new_buffers =
+         realloc(device->magma->buffers,
+                 sizeof(struct anv_magma_buffer) * new_cap);
+      if (!new_buffers) {
          util_idalloc_free(&device->magma->bo_ids, id - 1);
-         device->magma->buffers_capacity = 0;
          simple_mtx_unlock(&device->magma->bo_mutex);
          return 0;
       }
+      device->magma->buffers = new_buffers;
       memset(&device->magma->buffers[device->magma->buffers_capacity], 0,
              sizeof(struct anv_magma_buffer) * (new_cap - device->magma->buffers_capacity));
       device->magma->buffers_capacity = new_cap;
@@ -85,7 +84,7 @@ magma_unregister_buffer(struct anv_device *device, uint32_t gem_handle)
       struct anv_magma_buffer *entry = &device->magma->buffers[gem_handle];
       if (entry->map_count > 0 && entry->buffer)
          magma_buffer_unmap(entry->buffer);
-      vk_free(&device->vk.alloc, entry->vmas);
+      free(entry->vmas);
       memset(entry, 0, sizeof(*entry));
    }
    util_idalloc_free(&device->magma->bo_ids, gem_handle - 1);
@@ -117,9 +116,7 @@ magma_buffer_add_sparse_vma(struct anv_device *device, uint32_t gem_handle,
    if (entry->vmas_count >= entry->vmas_capacity) {
       uint32_t new_cap = MAX2(entry->vmas_capacity * 2, 4);
       struct anv_magma_vma *new_vmas =
-         vk_realloc(&device->vk.alloc, entry->vmas,
-                    sizeof(struct anv_magma_vma) * new_cap,
-                    8, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+         realloc(entry->vmas, sizeof(struct anv_magma_vma) * new_cap);
       if (!new_vmas) {
          simple_mtx_unlock(&device->magma->bo_mutex);
          return;
@@ -199,7 +196,11 @@ anv_magma_enumerate_physical_devices(struct vk_instance *vk_instance)
       VkResult result = anv_physical_device_create(instance, &devinfo, NULL, NULL, -1, &pdevice);
       if (result != VK_SUCCESS) {
          magma_physical_device_release(&phys_devs[i]);
-         continue;
+         if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
+            continue;
+         for (uint32_t j = i + 1; j < num_devices; j++)
+            magma_physical_device_release(&phys_devs[j]);
+         return result;
       }
 
       struct anv_physical_device *anv_device =
@@ -921,13 +922,13 @@ anv_magma_device_destroy_vm(struct anv_device *device)
    }
 
    for (uint32_t i = 0; i < device->magma->buffers_capacity; i++)
-      vk_free(&device->vk.alloc, device->magma->buffers[i].vmas);
+      free(device->magma->buffers[i].vmas);
 
    simple_mtx_destroy(&device->magma->bo_mutex);
    util_idalloc_fini(&device->magma->bo_ids);
    vk_free(&device->vk.alloc, device->magma->bind_timelines);
    vk_free(&device->vk.alloc, device->magma->companion_rcs_queues);
-   vk_free(&device->vk.alloc, device->magma->buffers);
+   free(device->magma->buffers);
    vk_free(&device->vk.alloc, device->magma);
    device->magma = NULL;
 
@@ -1037,23 +1038,28 @@ anv_magma_create_engine(struct anv_device *device,
    const VkDeviceQueueGlobalPriorityCreateInfo *queue_priority =
       vk_find_struct_const(pCreateInfo->pNext,
                            DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO);
+   VkQueueGlobalPriority vk_priority = queue_priority ?
+                                       queue_priority->globalPriority :
+                                       VK_QUEUE_GLOBAL_PRIORITY_MEDIUM;
+   if (device->physical->max_context_priority >= VK_QUEUE_GLOBAL_PRIORITY_MEDIUM &&
+       vk_priority > device->physical->max_context_priority)
+      return vk_error(device, VK_ERROR_NOT_PERMITTED_KHR);
+
    magma_queue_priority_t priority = MAGMA_QUEUE_PRIORITY_MEDIUM;
-   if (queue_priority) {
-      switch (queue_priority->globalPriority) {
-      case VK_QUEUE_GLOBAL_PRIORITY_LOW:
-         priority = MAGMA_QUEUE_PRIORITY_LOW;
-         break;
-      case VK_QUEUE_GLOBAL_PRIORITY_HIGH:
-         priority = MAGMA_QUEUE_PRIORITY_HIGH;
-         break;
-      case VK_QUEUE_GLOBAL_PRIORITY_REALTIME:
-         priority = MAGMA_QUEUE_PRIORITY_REALTIME;
-         break;
-      case VK_QUEUE_GLOBAL_PRIORITY_MEDIUM:
-      default:
-         priority = MAGMA_QUEUE_PRIORITY_MEDIUM;
-         break;
-      }
+   switch (vk_priority) {
+   case VK_QUEUE_GLOBAL_PRIORITY_LOW:
+      priority = MAGMA_QUEUE_PRIORITY_LOW;
+      break;
+   case VK_QUEUE_GLOBAL_PRIORITY_HIGH:
+      priority = MAGMA_QUEUE_PRIORITY_HIGH;
+      break;
+   case VK_QUEUE_GLOBAL_PRIORITY_REALTIME:
+      priority = MAGMA_QUEUE_PRIORITY_REALTIME;
+      break;
+   case VK_QUEUE_GLOBAL_PRIORITY_MEDIUM:
+   default:
+      priority = MAGMA_QUEUE_PRIORITY_MEDIUM;
+      break;
    }
 
    struct magma_create_queue_info info = {
@@ -1606,8 +1612,11 @@ magma_gem_create(struct anv_device *device,
    }
 
    uint32_t gem_handle = anv_magma_register_buffer(device, magma_buf);
-   if (!gem_handle)
+   if (!gem_handle) {
+      if (magma_buf)
+         magma_buffer_release(&magma_buf);
       return 0;
+   }
 
    *actual_size = aligned_size;
    return gem_handle;
