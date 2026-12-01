@@ -494,6 +494,8 @@ if _platforms.contains('auto')
     _platforms = ['windows']
   elif host_machine.system() == 'darwin'
     _platforms = ['x11', 'macos']
+  elif host_machine.system() == 'fuchsia'
+    _platforms = []
   else
     error('Unknown OS @0@. Please pass -Dplatforms to set platforms. Patches gladly accepted to fix this.'.format(
           host_machine.system()))
@@ -1344,7 +1346,7 @@ if cc.has_function('mallinfo2')
 endif
 
 # TODO: this is very incomplete
-if ['linux', 'cygwin', 'gnu', 'freebsd', 'gnu/kfreebsd', 'haiku', 'android', 'managarm'].contains(host_machine.system())
+if ['linux', 'cygwin', 'gnu', 'freebsd', 'gnu/kfreebsd', 'haiku', 'android', 'managarm', 'fuchsia'].contains(host_machine.system())
   pre_args += '-D_GNU_SOURCE'
 elif host_machine.system() == 'sunos'
   pre_args += '-D__EXTENSIONS__'
@@ -1958,10 +1960,10 @@ else
                          required : with_expat)
 endif
 
-# We don't require expat on Android or Windows
+# We don't require expat on Android, Windows, or Fuchsia
 use_xmlconfig = get_option('xmlconfig') \
-  .require(not (with_platform_android or with_platform_windows),
-           error_message : 'xmlconfig not available on Android or Windows') \
+  .require(not (with_platform_android or with_platform_windows or host_machine.system() == 'fuchsia'),
+           error_message : 'xmlconfig not available on Android, Windows, or Fuchsia') \
   .require(dep_expat.found(),
            error_message : 'requires expat') \
   .allowed()
