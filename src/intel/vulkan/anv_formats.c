@@ -2118,8 +2118,11 @@ anv_get_image_format_properties(
        */
       switch (external_info->handleType) {
       case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT:
+         if (!physical_device->vk.supported_extensions.KHR_external_memory_fd)
+            goto unsupported;
          if (external_props) {
-            if (tiling_has_explicit_layout) {
+            if (tiling_has_explicit_layout &&
+                physical_device->vk.supported_extensions.EXT_external_memory_dma_buf) {
                /* With an explicit memory layout, we don't care which type of fd
                 * the image belongs too. Both OPAQUE_FD and DMA_BUF are
                 * interchangeable here.
@@ -2140,6 +2143,8 @@ anv_get_image_format_properties(
          }
          break;
       case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
+         if (!physical_device->vk.supported_extensions.EXT_external_memory_dma_buf)
+            goto unsupported;
          /* This memory handle has no restrictions on driverUUID nor deviceUUID,
           * and therefore requires explicit memory layout.
           */
@@ -2444,7 +2449,15 @@ void anv_GetPhysicalDeviceExternalBufferProperties(
 
    switch (pExternalBufferInfo->handleType) {
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT:
+      if (!physical_device->vk.supported_extensions.KHR_external_memory_fd)
+         goto unsupported;
+      pExternalBufferProperties->externalMemoryProperties =
+         physical_device->vk.supported_extensions.EXT_external_memory_dma_buf ?
+         opaque_fd_dma_buf_props : opaque_fd_only_props;
+      return;
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
+      if (!physical_device->vk.supported_extensions.EXT_external_memory_dma_buf)
+         goto unsupported;
       pExternalBufferProperties->externalMemoryProperties = opaque_fd_dma_buf_props;
       return;
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:
