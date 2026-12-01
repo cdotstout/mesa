@@ -157,6 +157,9 @@ stub_bo_unmap(struct anv_device *device, struct anv_bo *bo,
 static VkResult
 stub_physical_device_get_parameters(struct anv_physical_device *device)
 {
+   if (device->info.ver >= 12)
+      device->sparse_type = ANV_SPARSE_TYPE_TRTT;
+
    return VK_SUCCESS;
 }
 

@@ -146,6 +146,9 @@ anv_i915_physical_device_get_parameters(struct anv_physical_device *device)
    if (intel_gem_get_context_param(fd, 0, I915_CONTEXT_PARAM_VM, &value))
       device->has_vm_control = value;
 
+   if (device->info.ver >= 12)
+      device->sparse_type = ANV_SPARSE_TYPE_TRTT;
+
    return result;
 }
 
