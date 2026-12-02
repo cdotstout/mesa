@@ -7,6 +7,7 @@
 
 #include "slice.h"
 #include "tar.h"
+#include "util/detect_os.h"
 #include "util/os_file.h"
 #include "util/os_time.h"
 #include "util/ralloc.h"
@@ -100,7 +101,11 @@ debug_archiver_open(void *mem_ctx, const char *name, const char *info)
       output_dir = ".";
    }
 
+#if DETECT_OS_WINDOWS
+   char *absolute_output_dir = _fullpath(NULL, output_dir, 0);
+#else
    char *absolute_output_dir = realpath(output_dir, NULL);
+#endif
    output_dir = absolute_output_dir ? ralloc_strdup(da, absolute_output_dir) : NULL;
    free(absolute_output_dir);
    if (!output_dir) {
@@ -142,8 +147,12 @@ debug_archiver_open(void *mem_ctx, const char *name, const char *info)
    da->archive_path = ralloc_asprintf(da, "%s/%s.mda.tar", output_dir, filename);
    /* Leave room for the temporary suffix without splitting UTF-8. */
    size_t temporary_len = strlen(filename);
-   long stem_max = pathconf(output_dir, _PC_NAME_MAX) -
-                   (long)strlen(".tmp-XXXXXX.mda.tar");
+#if DETECT_OS_WINDOWS
+   long name_max = 255;
+#else
+   long name_max = pathconf(output_dir, _PC_NAME_MAX);
+#endif
+   long stem_max = name_max - (long)strlen(".tmp-XXXXXX.mda.tar");
    if (stem_max >= 0 && temporary_len > (size_t)stem_max) {
       temporary_len = stem_max;
       while (temporary_len &&
