@@ -219,6 +219,14 @@ EOF
             "${PKG_WORK_DIR}/out/package_manifest.json" \
             --out "/mesa/build-fuchsia/${PKG_NAME}.far"
     '
+    cat <<EOF
+
+Built $(pwd)/build-fuchsia/vulkan_intel.far
+
+To publish to a running Fuchsia eng device without an OTA:
+  ffx repository publish --package-archive "$(pwd)/build-fuchsia/vulkan_intel.far" <fuchsia_out_dir>/amber-files
+  ffx component stop /core/vulkan_loader
+EOF
 }
 
 case "${1:-all}" in
