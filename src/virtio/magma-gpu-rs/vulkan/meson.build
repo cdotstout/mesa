@@ -3,7 +3,7 @@
 
 libvk_magma_sync = static_library(
   'vk_magma_sync',
-  files('vk_magma_sync.c'),
+  files('vk_magma_format.c', 'vk_magma_sync.c'),
   include_directories : [inc_include, inc_src],
   dependencies : [
     idep_magma_ffi,
