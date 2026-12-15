@@ -1,0 +1,17 @@
+// Copyright 2026 The Fuchsia Authors
+// SPDX-License-Identifier: MIT
+{
+    include: [
+        "sys/testing/elf_test_runner.shard.cml",
+        "syslog/client.shard.cml",
+        "vulkan/client.shard.cml",
+    ],
+    program: {
+        binary: "bin/vkreadback",
+    },
+    facets: {
+        "fuchsia.test": {
+            type: "vulkan",
+        },
+    },
+}

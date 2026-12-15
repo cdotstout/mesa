@@ -244,7 +244,7 @@ RUN curl -fsSL "https://chrome-infra-packages.appspot.com/dl/fuchsia/third_party
     rm /tmp/fuchsia-clang.zip && \
     chmod -R a+rX /opt/fuchsia-clang
 
-ARG FUCHSIA_SDK_REF=version:34.20261202.3.1
+ARG FUCHSIA_SDK_REF=version:34.20261215.5.1
 RUN curl -fsSL "https://chrome-infra-packages.appspot.com/dl/fuchsia/sdk/core/linux-amd64/+/${FUCHSIA_SDK_REF}" \
         -o /tmp/fuchsia-sdk.zip && \
     mkdir -p /opt/fuchsia-sdk && \
