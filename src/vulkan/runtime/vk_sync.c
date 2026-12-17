@@ -589,6 +589,36 @@ vk_sync_set_win32_export_params(struct vk_device *device,
    return sync->type->set_win32_export_params(device, sync, security_attributes, access, name);
 }
 
+VkResult
+vk_sync_import_zircon_handle(struct vk_device *device,
+                             struct vk_sync *sync,
+                             uint32_t handle)
+{
+   VkResult result = sync->type->import_zircon_handle(device, sync, handle);
+   if (unlikely(result != VK_SUCCESS))
+      return result;
+
+   sync->flags |= VK_SYNC_IS_SHAREABLE | VK_SYNC_IS_SHARED;
+
+   return VK_SUCCESS;
+}
+
+VkResult
+vk_sync_export_zircon_handle(struct vk_device *device,
+                             struct vk_sync *sync,
+                             uint32_t *handle)
+{
+   assert(sync->flags & VK_SYNC_IS_SHAREABLE);
+
+   VkResult result = sync->type->export_zircon_handle(device, sync, handle);
+   if (unlikely(result != VK_SUCCESS))
+      return result;
+
+   sync->flags |= VK_SYNC_IS_SHARED;
+
+   return VK_SUCCESS;
+}
+
 /**
  * Unwraps a vk_sync_wait, removing any vk_sync_timeline or vk_sync_binary
  * and replacing the sync with the actual driver primitive.

@@ -313,6 +313,16 @@ struct vk_sync_type {
                                    void *handle,
                                    const wchar_t *name);
 
+   /** Permanently imports the given Zircon event handle into this vk_sync */
+   VkResult (*import_zircon_handle)(struct vk_device *device,
+                                    struct vk_sync *sync,
+                                    uint32_t handle);
+
+   /** Exports the guts of this vk_sync to a Zircon event handle */
+   VkResult (*export_zircon_handle)(struct vk_device *device,
+                                    struct vk_sync *sync,
+                                    uint32_t *handle);
+
    /** Export the guts of this vk_sync to a handle and/or name */
    VkResult (*export_win32_handle)(struct vk_device *device,
                                    struct vk_sync *sync,
@@ -437,6 +447,14 @@ VkResult MUST_CHECK vk_sync_import_win32_handle(struct vk_device *device,
 VkResult MUST_CHECK vk_sync_export_win32_handle(struct vk_device *device,
                                                 struct vk_sync *sync,
                                                 void **handle);
+
+VkResult MUST_CHECK vk_sync_import_zircon_handle(struct vk_device *device,
+                                                 struct vk_sync *sync,
+                                                 uint32_t handle);
+
+VkResult MUST_CHECK vk_sync_export_zircon_handle(struct vk_device *device,
+                                                 struct vk_sync *sync,
+                                                 uint32_t *handle);
 
 VkResult MUST_CHECK vk_sync_set_win32_export_params(struct vk_device *device,
                                                     struct vk_sync *sync,

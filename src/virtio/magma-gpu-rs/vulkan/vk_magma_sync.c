@@ -12,6 +12,10 @@
 #if DETECT_OS_LINUX
 #include "util/os_file.h"
 #endif
+#if DETECT_OS_FUCHSIA
+#include <zircon/syscalls.h>
+#include <zircon/types.h>
+#endif
 #include "util/os_time.h"
 #include "util/stack_array.h"
 
@@ -393,6 +397,58 @@ vk_magma_sync_export_win32_handle(struct vk_device *device,
 }
 #endif
 
+#if DETECT_OS_FUCHSIA
+static VkResult
+vk_magma_sync_import_zircon_handle(struct vk_device *device,
+                                   struct vk_sync *sync,
+                                   uint32_t handle)
+{
+   struct vk_magma_sync *msync = to_magma_sync(sync);
+
+   if (handle == ZX_HANDLE_INVALID)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   zx_handle_t dup_handle = ZX_HANDLE_INVALID;
+   zx_status_t zx_status =
+      zx_handle_duplicate(handle, ZX_RIGHT_SAME_RIGHTS, &dup_handle);
+   if (zx_status != ZX_OK)
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "zx_handle_duplicate failed: %d", zx_status);
+
+   struct magma_handle magma_h = {
+      .os_handle = (int64_t)dup_handle,
+      .handle_type = MAGMA_HANDLE_TYPE_SIGNAL_ZIRCON,
+   };
+
+   magma_status_t status = magma_semaphore_import(msync->semaphore, &magma_h);
+   if (status != MAGMA_STATUS_SUCCESS)
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "magma_semaphore_import failed: %d", status);
+
+   /* Per Vulkan spec, ownership of the imported handle transfers on success. */
+   zx_handle_close(handle);
+   return VK_SUCCESS;
+}
+
+static VkResult
+vk_magma_sync_export_zircon_handle(struct vk_device *device,
+                                   struct vk_sync *sync,
+                                   uint32_t *handle)
+{
+   struct vk_magma_sync *msync = to_magma_sync(sync);
+
+   struct magma_handle magma_h = { 0 };
+   magma_status_t status = magma_semaphore_export(msync->semaphore, &magma_h);
+   zx_handle_t zx_h = (zx_handle_t)magma_h.os_handle;
+   if (status != MAGMA_STATUS_SUCCESS || zx_h == ZX_HANDLE_INVALID)
+      return vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                       "magma_semaphore_export failed: %d", status);
+
+   *handle = zx_h;
+   return VK_SUCCESS;
+}
+#endif
+
 struct vk_sync_type
 vk_magma_sync_get_type(magma_physical_device_t physical_device,
                        VkResult (*init)(struct vk_device *device,
@@ -425,6 +481,10 @@ vk_magma_sync_get_type(magma_physical_device_t physical_device,
 #if DETECT_OS_WINDOWS
       .import_win32_handle = vk_magma_sync_import_win32_handle,
       .export_win32_handle = vk_magma_sync_export_win32_handle,
+#endif
+#if DETECT_OS_FUCHSIA
+      .import_zircon_handle = vk_magma_sync_import_zircon_handle,
+      .export_zircon_handle = vk_magma_sync_export_zircon_handle,
 #endif
    };
 

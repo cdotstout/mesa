@@ -2413,10 +2413,11 @@ anv_GetMemoryZirconHandleFUCHSIA(
 
    struct magma_handle handle = { 0 };
    magma_status_t status = magma_buffer_export(magma_buf, &handle);
-   if (status != MAGMA_STATUS_SUCCESS || handle.os_handle <= 0)
+   zx_handle_t zx_h = (zx_handle_t)handle.os_handle;
+   if (status != MAGMA_STATUS_SUCCESS || zx_h == ZX_HANDLE_INVALID)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
-   *pZirconHandle = (zx_handle_t)handle.os_handle;
+   *pZirconHandle = zx_h;
    return VK_SUCCESS;
 }
 

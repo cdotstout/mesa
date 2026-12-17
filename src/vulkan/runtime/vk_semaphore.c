@@ -59,6 +59,9 @@ vk_sync_semaphore_import_types(const struct vk_sync_type *type,
          handle_types |= VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT;
    }
 
+   if (type->import_zircon_handle && semaphore_type == VK_SEMAPHORE_TYPE_BINARY)
+      handle_types |= VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_ZIRCON_EVENT_BIT_FUCHSIA;
+
    return handle_types;
 }
 
@@ -82,6 +85,9 @@ vk_sync_semaphore_export_types(const struct vk_sync_type *type,
       if (type->features & VK_SYNC_FEATURE_TIMELINE)
          handle_types |= VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT;
    }
+
+   if (type->export_zircon_handle && semaphore_type == VK_SEMAPHORE_TYPE_BINARY)
+      handle_types |= VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_ZIRCON_EVENT_BIT_FUCHSIA;
 
    return handle_types;
 }
@@ -737,3 +743,88 @@ vk_common_GetSemaphoreFdKHR(VkDevice _device,
 }
 
 #endif /* !defined(_WIN32) */
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VKAPI_ATTR VkResult VKAPI_CALL
+vk_common_ImportSemaphoreZirconHandleFUCHSIA(
+   VkDevice _device,
+   const VkImportSemaphoreZirconHandleInfoFUCHSIA *pImportSemaphoreZirconHandleInfo)
+{
+   VK_FROM_HANDLE(vk_device, device, _device);
+   VK_FROM_HANDLE(vk_semaphore, semaphore, pImportSemaphoreZirconHandleInfo->semaphore);
+
+   assert(pImportSemaphoreZirconHandleInfo->sType ==
+          VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_ZIRCON_HANDLE_INFO_FUCHSIA);
+
+   const zx_handle_t handle = pImportSemaphoreZirconHandleInfo->zirconHandle;
+   const VkExternalSemaphoreHandleTypeFlagBits handle_type =
+      pImportSemaphoreZirconHandleInfo->handleType;
+
+   if (handle_type != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_ZIRCON_EVENT_BIT_FUCHSIA)
+      return vk_error(semaphore, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   struct vk_sync *temporary = NULL, *sync;
+   if (pImportSemaphoreZirconHandleInfo->flags & VK_SEMAPHORE_IMPORT_TEMPORARY_BIT) {
+      if (unlikely(semaphore->type == VK_SEMAPHORE_TYPE_TIMELINE)) {
+         return vk_errorf(device, VK_ERROR_UNKNOWN,
+                          "Cannot temporarily import into a timeline semaphore");
+      }
+
+      const struct vk_sync_type *sync_type =
+         get_semaphore_sync_type(device->physical, semaphore->type, handle_type);
+      assert(sync_type != NULL);
+
+      VkResult result = vk_sync_create(device, sync_type, VK_SYNC_IS_SHAREABLE,
+                                       0 /* initial_value */, &temporary);
+      if (result != VK_SUCCESS)
+         return result;
+
+      sync = temporary;
+   } else {
+      sync = &semaphore->permanent;
+   }
+   assert(handle_type &
+          vk_sync_semaphore_handle_types(sync->type, semaphore->type));
+
+   VkResult result = vk_sync_import_zircon_handle(device, sync, handle);
+   if (result != VK_SUCCESS) {
+      if (temporary != NULL)
+         vk_sync_destroy(device, temporary);
+      return result;
+   }
+
+   if (temporary) {
+      vk_semaphore_reset_temporary(device, semaphore);
+      semaphore->temporary = temporary;
+   }
+
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+vk_common_GetSemaphoreZirconHandleFUCHSIA(
+   VkDevice _device,
+   const VkSemaphoreGetZirconHandleInfoFUCHSIA *pGetZirconHandleInfo,
+   zx_handle_t *pZirconHandle)
+{
+   VK_FROM_HANDLE(vk_device, device, _device);
+   VK_FROM_HANDLE(vk_semaphore, semaphore, pGetZirconHandleInfo->semaphore);
+
+   assert(pGetZirconHandleInfo->sType ==
+          VK_STRUCTURE_TYPE_SEMAPHORE_GET_ZIRCON_HANDLE_INFO_FUCHSIA);
+
+   if (pGetZirconHandleInfo->handleType !=
+       VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_ZIRCON_EVENT_BIT_FUCHSIA)
+      return vk_error(semaphore, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   struct vk_sync *sync = vk_semaphore_get_active_sync(semaphore);
+
+   VkResult result = vk_sync_export_zircon_handle(device, sync, pZirconHandle);
+   if (result != VK_SUCCESS)
+      return result;
+
+   vk_semaphore_reset_temporary(device, semaphore);
+
+   return VK_SUCCESS;
+}
+#endif /* VK_USE_PLATFORM_FUCHSIA */
