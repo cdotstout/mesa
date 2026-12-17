@@ -9,4 +9,7 @@ patch_directory = fuchsia-sdk
 [provide]
 fuchsia.gpu.magma = fuchsia_gpu_magma_dep
 fuchsia.io = fuchsia_io_dep
+fuchsia.math = fuchsia_math_dep
+fuchsia.images2 = fuchsia_images2_dep
+fuchsia.sysmem2 = fuchsia_sysmem2_dep
 zircon = zircon_dep

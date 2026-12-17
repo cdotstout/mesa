@@ -2117,6 +2117,20 @@ anv_get_image_format_properties(
        * spec, Table 73 "External memory handle types").
        */
       switch (external_info->handleType) {
+#ifdef VK_USE_PLATFORM_FUCHSIA
+      case VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA:
+         if (external_props) {
+            external_props->externalMemoryProperties = (VkExternalMemoryProperties) {
+               .externalMemoryFeatures = VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT |
+                                         VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT,
+               .exportFromImportedHandleTypes =
+                  VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA,
+               .compatibleHandleTypes =
+                  VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA,
+            };
+         }
+         break;
+#endif
       case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT:
          if (!physical_device->vk.supported_extensions.KHR_external_memory_fd)
             goto unsupported;
@@ -2448,6 +2462,18 @@ void anv_GetPhysicalDeviceExternalBufferProperties(
    ANV_FROM_HANDLE(anv_physical_device, physical_device, physicalDevice);
 
    switch (pExternalBufferInfo->handleType) {
+#ifdef VK_USE_PLATFORM_FUCHSIA
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA:
+      pExternalBufferProperties->externalMemoryProperties = (VkExternalMemoryProperties) {
+         .externalMemoryFeatures = VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT |
+                                   VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT,
+         .exportFromImportedHandleTypes =
+            VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA,
+         .compatibleHandleTypes =
+            VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA,
+      };
+      return;
+#endif
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT:
       if (!physical_device->vk.supported_extensions.KHR_external_memory_fd)
          goto unsupported;

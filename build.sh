@@ -11,7 +11,7 @@ fi
 
 run_in_container() {
     local extra_mounts=()
-    for link in subprojects/magma-gpu-* subprojects/magma-ffi-*; do
+    for link in subprojects/magma-gpu-* subprojects/magma-ffi-* subprojects/fuchsia-sysmem*; do
         if [ -L "${link}" ]; then
             local target
             target="$(readlink -f "${link}")"

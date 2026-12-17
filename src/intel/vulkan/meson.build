@@ -320,6 +320,18 @@ if with_intel_magma
   anv_deps += [idep_magma_ffi, idep_vk_magma_sync]
 endif
 
+if host_machine.system() == 'fuchsia'
+  dep_fuchsia_sysmem = dependency(
+    'fuchsia-sysmem',
+    fallback : ['fuchsia-sysmem', 'dep_fuchsia_sysmem'],
+    required : true,
+  )
+  libanv_files += files(
+    'anv_fuchsia_buffer_collection.c',
+  )
+  anv_deps += [dep_fuchsia_sysmem]
+endif
+
 anv_deps += idep_intel_driver_ds_headers
 
 libanv_common = static_library(

@@ -154,6 +154,16 @@ void anv_magma_linux_physical_device_finish_fd(struct anv_physical_device *devic
 extern const struct anv_linux_sys_driver_ops anv_magma_linux_sys_driver_ops;
 #endif
 
+#if DETECT_OS_FUCHSIA
+VkResult anv_magma_import_fuchsia_vmo(struct anv_device *device,
+                                      uint32_t vmo_handle,
+                                      uint64_t alloc_size,
+                                      enum anv_bo_alloc_flags alloc_flags,
+                                      bool is_cache_coherent,
+                                      uint64_t client_address,
+                                      struct anv_bo **bo_out);
+#endif
+
 const struct anv_kmd_backend *anv_magma_kmd_backend_get(void);
 
 

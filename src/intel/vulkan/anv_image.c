@@ -2496,6 +2496,35 @@ anv_image_init_from_create_info(struct anv_device *device,
       return anv_image_init_from_gralloc(device, image, pCreateInfo,
                                          gralloc_info);
 
+#ifdef VK_USE_PLATFORM_FUCHSIA
+   const VkBufferCollectionImageCreateInfoFUCHSIA *buffer_collection_fuchsia =
+      vk_find_struct_const(pCreateInfo->pNext, BUFFER_COLLECTION_IMAGE_CREATE_INFO_FUCHSIA);
+   if (buffer_collection_fuchsia) {
+      VkImageDrmFormatModifierExplicitCreateInfoEXT modifier_info;
+      VkSubresourceLayout subresource_layout[4] = {};
+      VkResult result = anv_image_params_from_buffer_collection(
+         device, buffer_collection_fuchsia->collection, &pCreateInfo->extent,
+         &modifier_info, subresource_layout);
+      if (result != VK_SUCCESS)
+         return result;
+
+      VkImageCreateInfo local_create_info = *pCreateInfo;
+      local_create_info.tiling =
+         modifier_info.drmFormatModifier == DRM_FORMAT_MOD_LINEAR
+            ? VK_IMAGE_TILING_LINEAR
+            : VK_IMAGE_TILING_OPTIMAL;
+
+      struct anv_image_create_info bc_create_info = {
+         .vk_info = &local_create_info,
+         .no_private_binding_alloc = no_private_binding_alloc,
+#if HAVE_MAGMA
+         .magma_dedicated_layout = &modifier_info,
+#endif
+      };
+      return anv_image_init(device, image, &bc_create_info);
+   }
+#endif
+
    struct anv_image_create_info create_info = {
       .vk_info = pCreateInfo,
       .no_private_binding_alloc = no_private_binding_alloc,

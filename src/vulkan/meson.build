@@ -71,6 +71,9 @@ endif
 if with_platform_android
   vulkan_wsi_list += '-DVK_USE_PLATFORM_ANDROID_KHR'
 endif
+if host_machine.system() == 'fuchsia'
+  vulkan_wsi_list += '-DVK_USE_PLATFORM_FUCHSIA'
+endif
 if with_platform_windows
   vulkan_wsi_list += '-DVK_USE_PLATFORM_WIN32_KHR'
 endif

@@ -129,6 +129,25 @@ fuchsia_io_sources = [
   'fidl/fuchsia.io/rights-abilities.fidl',
   'fidl/fuchsia.io/symlink.fidl',
 ]
+fuchsia_math_sources = [
+  'fidl/fuchsia.math/math.fidl',
+]
+fuchsia_images2_sources = [
+  'fidl/fuchsia.images2/format_modifier.fidl',
+  'fidl/fuchsia.images2/image_format.fidl',
+  'fidl/fuchsia.images2/overview.fidl',
+]
+fuchsia_sysmem2_sources = [
+  'fidl/fuchsia.sysmem2/allocator.fidl',
+  'fidl/fuchsia.sysmem2/collection.fidl',
+  'fidl/fuchsia.sysmem2/config.fidl',
+  'fidl/fuchsia.sysmem2/constraints.fidl',
+  'fidl/fuchsia.sysmem2/error.fidl',
+  'fidl/fuchsia.sysmem2/overview.fidl',
+  'fidl/fuchsia.sysmem2/results.fidl',
+  'fidl/fuchsia.sysmem2/secure_mem.fidl',
+  'fidl/fuchsia.sysmem2/usages.fidl',
+]
 
 # Helper command:
 #   $1 = fidlc, $2 = fidlgen_cpp, $3 = api_level, $4 = fidl_name, $5 = outdir,
@@ -175,6 +194,27 @@ fidl_specs = [
     fuchsia_io_sources,
     [zx_fidl_sources, fuchsia_unknown_sources],
     ['zx', 'fuchsia.unknown'],
+    ['wire_messaging.cc', 'wire_types.cc'],
+  ],
+  [
+    'fuchsia.math',
+    fuchsia_math_sources,
+    [],
+    [],
+    ['wire_types.cc'],
+  ],
+  [
+    'fuchsia.images2',
+    fuchsia_images2_sources,
+    [fuchsia_math_sources],
+    ['fuchsia.math'],
+    ['wire_types.cc'],
+  ],
+  [
+    'fuchsia.sysmem2',
+    fuchsia_sysmem2_sources,
+    [zx_fidl_sources, fuchsia_math_sources, fuchsia_images2_sources],
+    ['zx', 'fuchsia.math', 'fuchsia.images2'],
     ['wire_messaging.cc', 'wire_types.cc'],
   ],
 ]
@@ -253,3 +293,6 @@ endforeach
 
 fuchsia_gpu_magma_dep = fidl_deps_map['fuchsia.gpu.magma']
 fuchsia_io_dep = fidl_deps_map['fuchsia.io']
+fuchsia_math_dep = fidl_deps_map['fuchsia.math']
+fuchsia_images2_dep = fidl_deps_map['fuchsia.images2']
+fuchsia_sysmem2_dep = fidl_deps_map['fuchsia.sysmem2']

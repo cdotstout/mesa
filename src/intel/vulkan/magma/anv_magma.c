@@ -16,6 +16,10 @@
 #include "anv_measure.h"
 #include "dev/magma/intel_device_info.h"
 #include "util/detect_os.h"
+#if DETECT_OS_FUCHSIA
+#include <zircon/syscalls.h>
+#include <zircon/syscalls/object.h>
+#endif
 #include "vk_icd_fuchsia.h"
 #include "vk_magma_format.h"
 #include "magma/anv_magma.h"
@@ -2275,6 +2279,180 @@ anv_magma_adopt_dedicated_bo(struct anv_device *device,
    ANV_RMV(bo_allocate, device, bo);
    return VK_SUCCESS;
 }
+
+#if DETECT_OS_FUCHSIA
+VkResult
+anv_magma_import_fuchsia_vmo(struct anv_device *device,
+                             uint32_t vmo_handle,
+                             uint64_t alloc_size,
+                             enum anv_bo_alloc_flags alloc_flags,
+                             bool is_cache_coherent,
+                             uint64_t client_address,
+                             struct anv_bo **bo_out)
+{
+   if (!device->magma || !device->magma->device || vmo_handle == ZX_HANDLE_INVALID)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   uint64_t vmo_size = 0;
+   zx_status_t zx_status = zx_vmo_get_size(vmo_handle, &vmo_size);
+   if (zx_status != ZX_OK || vmo_size < alloc_size) {
+      zx_handle_close(vmo_handle);
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "Invalid Fuchsia VMO (status=%d, vmo_size=%" PRIu64 ", alloc_size=%" PRIu64 ")",
+                       zx_status, vmo_size, alloc_size);
+   }
+
+   const struct anv_physical_device *pdev = device->physical;
+   uint32_t heap_mask = pdev->magma_sysmem_heap_mask;
+   if (heap_mask == 0)
+      heap_mask = pdev->magma_vram_vis_heap_mask;
+
+   magma_cache_mode_t cache_mode =
+      is_cache_coherent ? MAGMA_CACHE_MODE_WRITE_BACK_COHERENT
+                        : MAGMA_CACHE_MODE_WRITE_COMBINING;
+
+   struct magma_import_handle_info import_info = {
+      .header = {
+         .s_type = MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO,
+         .size = sizeof(import_info),
+         .p_next = NULL,
+      },
+      .handle = {
+         .os_handle = (int64_t)vmo_handle,
+         .handle_type = MAGMA_HANDLE_TYPE_MEM_ZIRCON,
+      },
+   };
+   struct magma_create_buffer_info info = {
+      .header = {
+         .s_type = MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO,
+         .size = sizeof(info),
+         .p_next = &import_info,
+      },
+      .size = vmo_size,
+      .alignment = device->info->mem_alignment,
+      .heap_mask = heap_mask,
+      .cache_mode = cache_mode,
+      .flags = MAGMA_BUFFER_FLAG_EXTERNAL,
+      .vendor_flags = 0,
+   };
+
+   magma_buffer_t magma_buf = NULL;
+   magma_status_t status = magma_device_create_buffer(device->magma->device,
+                                                      &info,
+                                                      &magma_buf);
+   if (status != MAGMA_STATUS_SUCCESS || !magma_buf)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   uint32_t gem_handle = anv_magma_register_buffer(device, magma_buf);
+   if (gem_handle == 0) {
+      magma_buffer_release(&magma_buf);
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+   }
+
+   uint64_t size = align64(vmo_size, 4096);
+   uint32_t alignment =
+      anv_bo_vma_calc_alignment_requirement(device, alloc_flags, size);
+   struct anv_bo new_bo = {
+      .name = "fuchsia-vmo-import",
+      .gem_handle = gem_handle,
+      .refcount = 1,
+      .offset = -1,
+      .size = size,
+      .actual_size = size,
+      .alloc_flags = alloc_flags,
+   };
+
+   VkResult result = device->kmd_backend->import_bo_alloc_flags_to_bo_flags(
+      device, &new_bo, alloc_flags, &new_bo.flags);
+   if (result != VK_SUCCESS) {
+      device->kmd_backend->gem_close(device, &new_bo);
+      return result;
+   }
+
+   result = anv_bo_vma_alloc_or_close(device, &new_bo, alloc_flags,
+                                      client_address, alignment);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = device->kmd_backend->vm_bind_bo(device, &new_bo);
+   if (result != VK_SUCCESS) {
+      anv_bo_vma_free(device, &new_bo);
+      device->kmd_backend->gem_close(device, &new_bo);
+      return result;
+   }
+
+   struct anv_bo *bo = anv_device_lookup_bo(device, new_bo.gem_handle);
+   *bo = new_bo;
+   *bo_out = bo;
+
+   ANV_RMV(bo_allocate, device, bo);
+   return VK_SUCCESS;
+}
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VkResult
+anv_GetMemoryZirconHandleFUCHSIA(
+   VkDevice vk_device,
+   const VkMemoryGetZirconHandleInfoFUCHSIA *pGetZirconHandleInfo,
+   zx_handle_t *pZirconHandle)
+{
+   ANV_FROM_HANDLE(anv_device, device, vk_device);
+   ANV_FROM_HANDLE(anv_device_memory, memory, pGetZirconHandleInfo->memory);
+
+   assert(pGetZirconHandleInfo->sType ==
+          VK_STRUCTURE_TYPE_MEMORY_GET_ZIRCON_HANDLE_INFO_FUCHSIA);
+   assert(pGetZirconHandleInfo->handleType ==
+          VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA);
+
+   if (!device->magma || !memory->bo || memory->bo->gem_handle == 0)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   magma_buffer_t magma_buf = anv_magma_get_buffer(device, memory->bo->gem_handle);
+   if (!magma_buf)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   struct magma_handle handle = { 0 };
+   magma_status_t status = magma_buffer_export(magma_buf, &handle);
+   if (status != MAGMA_STATUS_SUCCESS || handle.os_handle <= 0)
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   *pZirconHandle = (zx_handle_t)handle.os_handle;
+   return VK_SUCCESS;
+}
+
+VkResult
+anv_GetMemoryZirconHandlePropertiesFUCHSIA(
+   VkDevice vk_device,
+   VkExternalMemoryHandleTypeFlagBits handleType,
+   zx_handle_t zirconHandle,
+   VkMemoryZirconHandlePropertiesFUCHSIA *pMemoryZirconHandleProperties)
+{
+   ANV_FROM_HANDLE(anv_device, device, vk_device);
+
+   assert(handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA);
+   assert(pMemoryZirconHandleProperties->sType ==
+          VK_STRUCTURE_TYPE_MEMORY_ZIRCON_HANDLE_PROPERTIES_FUCHSIA);
+
+   zx_info_handle_basic_t handle_info;
+   zx_status_t status = zx_object_get_info(zirconHandle, ZX_INFO_HANDLE_BASIC,
+                                           &handle_info, sizeof(handle_info),
+                                           NULL, NULL);
+   if (status != ZX_OK)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   const uint32_t needed_rights = ZX_RIGHT_MAP | ZX_RIGHT_READ | ZX_RIGHT_WRITE;
+   if ((handle_info.rights & needed_rights) != needed_rights) {
+      pMemoryZirconHandleProperties->memoryTypeBits = 0;
+   } else {
+      struct anv_physical_device *pdevice = device->physical;
+      pMemoryZirconHandleProperties->memoryTypeBits =
+         (1u << pdevice->memory.type_count) - 1;
+   }
+
+   return VK_SUCCESS;
+}
+#endif
+#endif
 
 const struct anv_kmd_backend *
 anv_magma_kmd_backend_get(void)

@@ -348,6 +348,10 @@ get_device_extensions(const struct anv_physical_device *device,
       .KHR_external_memory_fd                = DETECT_OS_LINUX,
       .KHR_external_semaphore                = true,
       .KHR_external_semaphore_fd             = DETECT_OS_LINUX,
+#ifdef VK_USE_PLATFORM_FUCHSIA
+      .FUCHSIA_buffer_collection             = true,
+      .FUCHSIA_external_memory               = true,
+#endif
       .KHR_format_feature_flags2             = true,
       .KHR_fragment_shader_barycentric       = device->info.ver >= 20,
       .KHR_fragment_shading_rate             = device->info.ver >= 11,

@@ -2705,6 +2705,9 @@ struct anv_device {
 #if HAVE_MAGMA
     struct anv_magma_device *                   magma;
 #endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    struct fuchsia_sysmem_connection *          fuchsia_sysmem_connection;
+#endif
     int                                         fd;
 
     simple_mtx_t                                vma_mutex;
@@ -7717,6 +7720,29 @@ anv_queue_update_fault_state(struct anv_queue *queue,
 #define anv_queue_set_lost(queue, err, ...)         \
    (anv_queue_update_fault_state((queue), (err)),   \
     vk_queue_set_lost(&(queue)->vk, __VA_ARGS__))
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+void anv_fuchsia_sysmem_finish(struct anv_device *device);
+
+VkResult anv_image_params_from_buffer_collection(
+   struct anv_device *device,
+   VkBufferCollectionFUCHSIA vk_collection,
+   const VkExtent3D *extent,
+   VkImageDrmFormatModifierExplicitCreateInfoEXT *modifier_info_out,
+   VkSubresourceLayout *subresource_layout_out);
+
+VkResult anv_memory_params_from_buffer_collection(
+   struct anv_device *device,
+   VkBufferCollectionFUCHSIA vk_collection,
+   bool *is_cache_coherent_out);
+
+VkResult anv_get_buffer_collection_handle(
+   struct anv_device *device,
+   VkBufferCollectionFUCHSIA vk_collection,
+   uint32_t index,
+   uint32_t *handle_out,
+   uint32_t *offset_out);
+#endif
 
 #define ANV_FROM_HANDLE(__anv_type, __name, __handle) \
    VK_FROM_HANDLE(__anv_type, __name, __handle)

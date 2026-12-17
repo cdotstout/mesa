@@ -1343,6 +1343,10 @@ VkResult anv_CreateDevice(
    for (uint32_t i = 0; i < device->queue_count; i++)
       anv_queue_drain(&device->queues[i]);
    anv_device_utrace_finish(device);
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+   anv_fuchsia_sysmem_finish(device);
+#endif
  fail_queues:
    for (uint32_t i = 0; i < device->queue_count; i++)
       anv_queue_finish(&device->queues[i]);
@@ -1466,6 +1470,10 @@ void anv_DestroyDevice(
       anv_queue_drain(&device->queues[i]);
 
    anv_device_utrace_finish(device);
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+   anv_fuchsia_sysmem_finish(device);
+#endif
 
    for (uint32_t i = 0; i < device->queue_count; i++)
       anv_queue_finish(&device->queues[i]);
@@ -1746,6 +1754,10 @@ VkResult anv_AllocateMemory(
    enum anv_bo_alloc_flags alloc_flags = 0;
 
    const VkImportMemoryFdInfoKHR *fd_info = NULL;
+#ifdef VK_USE_PLATFORM_FUCHSIA
+   const VkImportMemoryZirconHandleInfoFUCHSIA *fuchsia_vmo_info = NULL;
+   const VkImportMemoryBufferCollectionFUCHSIA *fuchsia_buffer_collection = NULL;
+#endif
    const VkMemoryDedicatedAllocateInfo *dedicated_info = NULL;
    const struct wsi_memory_allocate_info *wsi_info = NULL;
    uint64_t client_address = 0;
@@ -1766,6 +1778,16 @@ VkResult anv_AllocateMemory(
       case VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR:
          fd_info = ext;
          break;
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+      case VK_STRUCTURE_TYPE_IMPORT_MEMORY_ZIRCON_HANDLE_INFO_FUCHSIA:
+         fuchsia_vmo_info = ext;
+         break;
+
+      case VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIA:
+         fuchsia_buffer_collection = ext;
+         break;
+#endif
 
       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO:
          dedicated_info = ext;
@@ -1861,7 +1883,12 @@ VkResult anv_AllocateMemory(
    }
 
    /* Anything imported or exported is EXTERNAL */
-   if (mem->vk.export_handle_types || mem->vk.import_handle_type) {
+   if (mem->vk.export_handle_types || mem->vk.import_handle_type
+#ifdef VK_USE_PLATFORM_FUCHSIA
+       || (fuchsia_vmo_info && fuchsia_vmo_info->handleType)
+       || fuchsia_buffer_collection != NULL
+#endif
+      ) {
       alloc_flags |= ANV_BO_ALLOC_EXTERNAL;
 
       /* wsi has its own way of synchronizing with the compositor */
@@ -1967,6 +1994,54 @@ VkResult anv_AllocateMemory(
    }
 #else
    (void)fd_info;
+#endif
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+   if (fuchsia_vmo_info && fuchsia_vmo_info->handleType) {
+      assert(fuchsia_vmo_info->handleType ==
+             VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA);
+      bool is_cache_coherent =
+         (mem_type->propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
+      if (is_cache_coherent)
+         alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT | ANV_BO_ALLOC_HOST_CACHED;
+      result = anv_magma_import_fuchsia_vmo(device, fuchsia_vmo_info->handle,
+                                            aligned_alloc_size, alloc_flags,
+                                            is_cache_coherent, client_address,
+                                            &mem->bo);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      goto success;
+   }
+
+   if (fuchsia_buffer_collection) {
+      bool is_cache_coherent = false;
+      result = anv_memory_params_from_buffer_collection(
+         device, fuchsia_buffer_collection->collection, &is_cache_coherent);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      uint32_t vmo_handle = 0;
+      uint32_t vmo_offset = 0;
+      result = anv_get_buffer_collection_handle(
+         device, fuchsia_buffer_collection->collection,
+         fuchsia_buffer_collection->index, &vmo_handle, &vmo_offset);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      assert(vmo_offset == 0);
+      if (is_cache_coherent)
+         alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT | ANV_BO_ALLOC_HOST_CACHED;
+
+      result = anv_magma_import_fuchsia_vmo(device, vmo_handle,
+                                            aligned_alloc_size, alloc_flags,
+                                            is_cache_coherent, client_address,
+                                            &mem->bo);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      goto success;
+   }
 #endif
 
    if (mem->vk.host_ptr) {
